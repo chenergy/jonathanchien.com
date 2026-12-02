@@ -47,8 +47,8 @@
 .ck-tile-foot { font-size: 0.74rem; color: var(--text-faint); margin-top: var(--space-2xs); }
 
 /* Platform cards */
-.ck-platforms { display: grid; gap: var(--space-m); }
-.ck-card { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-m); }
+.ck-platforms { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-m); }
+.ck-card { min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-m); }
 .ck-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-s); flex-wrap: wrap; }
 .ck-card-title { font-family: var(--font-serif); font-size: var(--step-1); font-weight: 600; margin: 0; }
 .ck-card-title a { text-decoration: none; }

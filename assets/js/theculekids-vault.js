@@ -2,7 +2,7 @@
 window.CULE_VAULT = {
   "v": 1,
   "iterations": 250000,
-  "salt": "x8i9nvWLdJLuhiY0hnUrGw==",
-  "iv": "+pIegfPec8E3jHR2",
-  "data": "2LzTw8mmWOO6AdyNw9fXYxLCrUHY3WokP5KQy8LmyhTG9u9vEVFETLbHBhbX2Q=="
+  "salt": "BOyZPuPTT2TaTHRGGZWhGQ==",
+  "iv": "3eDDZafaCo52rY9e",
+  "data": "9hSoXM5ZRBLGcy6lf869FwQGj740JHe7XhfioJR69d5C0vmzE7Xutk7lJKHdmyVVQJ7SvOGB9HgZgEVJHDCVCAKFsX61mvzfiSXz+hsCv2vue7LVag=="
 };
