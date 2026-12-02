@@ -1,0 +1,107 @@
+/* The Cule Kids dashboard (/theculekids). Builds on style.css tokens. */
+
+.ck-gate { max-width: 24rem; padding-block: var(--space-xl); }
+.ck-gate .page-intro { margin-bottom: var(--space-m); }
+.ck-gate-form { display: flex; gap: var(--space-xs); }
+.ck-gate-form input {
+  flex: 1; min-width: 0;
+  font: inherit; color: var(--text);
+  background: var(--bg); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); padding: 0.5rem 0.7rem;
+}
+.ck-gate-form button, .ck-btn {
+  font: inherit; font-size: var(--step--1); font-weight: 600;
+  color: var(--bg); background: var(--text);
+  border: 1px solid var(--text); border-radius: var(--radius);
+  padding: 0.45rem 0.9rem; cursor: pointer;
+}
+.ck-btn-quiet { color: var(--text-muted); background: transparent; border-color: var(--border-strong); }
+.ck-gate-form button:disabled, .ck-btn:disabled { opacity: 0.55; cursor: progress; }
+.ck-gate-error { margin-top: var(--space-s); color: var(--accent); font-size: var(--step--1); }
+
+.ck-head {
+  display: flex; flex-wrap: wrap; gap: var(--space-m);
+  justify-content: space-between; align-items: flex-end;
+  margin-bottom: var(--space-l);
+}
+.ck-sub { color: var(--text-muted); font-size: var(--step--1); }
+.ck-head-actions { display: flex; gap: var(--space-xs); align-items: center; }
+.ck-updated { font-size: var(--step--1); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+/* Stat tiles */
+.ck-tiles {
+  display: grid; gap: var(--space-s);
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  margin-bottom: var(--space-xl);
+}
+.ck-tile {
+  background: var(--bg-subtle); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: var(--space-s) var(--space-m);
+}
+.ck-tile-label { font-size: 0.78rem; color: var(--text-muted); }
+.ck-tile-value {
+  font-size: var(--step-2); font-weight: 600; line-height: 1.2;
+  font-variant-numeric: tabular-nums; margin-top: var(--space-2xs);
+}
+.ck-tile-value.is-empty { color: var(--text-faint); }
+.ck-tile-foot { font-size: 0.74rem; color: var(--text-faint); margin-top: var(--space-2xs); }
+
+/* Platform cards */
+.ck-platforms { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-m); }
+.ck-card { min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-m); }
+.ck-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-s); flex-wrap: wrap; }
+.ck-card-title { font-family: var(--font-serif); font-size: var(--step-1); font-weight: 600; margin: 0; }
+.ck-card-title a { text-decoration: none; }
+.ck-card-title a:hover { color: var(--accent); }
+.ck-status { font-size: 0.74rem; color: var(--text-faint); }
+.ck-status.is-ok::before   { content: "\25CF  "; color: light-dark(#2f7d4f, #6cc28f); }
+.ck-status.is-warn::before { content: "\25B2  "; color: light-dark(#a86a00, #e0b050); }
+.ck-status.is-off::before  { content: "\25CB  "; }
+.ck-card .ck-tiles { margin: var(--space-m) 0 0; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
+.ck-card .ck-tile { background: transparent; }
+.ck-card .ck-tile-value { font-size: var(--step-1); }
+.ck-msg { margin-top: var(--space-s); font-size: var(--step--1); color: var(--text-muted); }
+.ck-msg code { font-size: 0.9em; }
+
+.ck-details { margin-top: var(--space-m); }
+.ck-details > summary {
+  cursor: pointer; font-size: var(--step--1); font-weight: 600; color: var(--text-muted);
+}
+.ck-details > summary:hover { color: var(--accent); }
+.ck-details[open] > summary { margin-bottom: var(--space-s); }
+.ck-section-title { font-size: 0.78rem; font-weight: 600; color: var(--text-muted); margin: var(--space-m) 0 var(--space-xs); }
+
+/* Tables */
+.ck-table-wrap { overflow-x: auto; }
+.ck-table { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.ck-table th, .ck-table td { padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.ck-table th { font-weight: 600; color: var(--text-muted); font-size: 0.74rem; }
+.ck-table td.num, .ck-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ck-table a { text-decoration: none; }
+.ck-table a:hover { color: var(--accent); text-decoration: underline; }
+
+/* Bar chart (single series: views per recent upload) */
+.ck-chart { position: relative; margin-top: var(--space-xs); }
+.ck-chart svg { display: block; width: 100%; height: 150px; overflow: visible; }
+.ck-chart .bar { fill: var(--accent); }
+.ck-chart .hit { fill: transparent; cursor: default; }
+.ck-chart .bar.is-hover { opacity: 0.75; }
+.ck-chart .axis { stroke: var(--border-strong); stroke-width: 1; }
+.ck-chart .grid { stroke: var(--border); stroke-width: 1; }
+.ck-chart .tick { fill: var(--text-faint); font-size: 10px; font-family: var(--font-sans); }
+.ck-tip {
+  position: absolute; pointer-events: none; z-index: 2;
+  background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  padding: 0.35rem 0.55rem; font-size: 0.74rem; max-width: 16rem;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.12);
+}
+.ck-tip strong { display: block; font-variant-numeric: tabular-nums; }
+
+/* Comments / reviews */
+.ck-quotes { list-style: none; padding: 0; margin: 0; }
+.ck-quotes li { padding: var(--space-xs) 0; border-bottom: 1px solid var(--border); font-size: var(--step--1); }
+.ck-quotes .who { color: var(--text-faint); font-size: 0.74rem; }
+
+.ck-embed { margin-top: var(--space-m); }
+.ck-embed iframe { width: 100%; border: 0; border-radius: 12px; }
+.ck-table td:nth-child(2) { white-space: nowrap; }

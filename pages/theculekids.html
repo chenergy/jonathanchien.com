@@ -1,0 +1,37 @@
+<link rel="stylesheet" href="assets/css/theculekids.css">
+
+<section class="ck-gate" id="ck-gate">
+  <h1 class="page-title">The Cule Kids</h1>
+  <p class="page-intro">Podcast dashboard. Enter the password to continue.</p>
+  <form id="ck-gate-form" class="ck-gate-form" autocomplete="off">
+    <label class="visually-hidden" for="ck-password">Password</label>
+    <input id="ck-password" type="password" placeholder="Password" required autofocus>
+    <button type="submit">Unlock</button>
+  </form>
+  <p class="ck-gate-error" id="ck-gate-error" role="alert" hidden></p>
+</section>
+
+<section class="ck-dash" id="ck-dash" hidden>
+  <header class="ck-head">
+    <div>
+      <h1 class="page-title">The Cule Kids</h1>
+      <p class="ck-sub">Live numbers, fetched from each platform when this page loads. Nothing is saved.</p>
+    </div>
+    <div class="ck-head-actions">
+      <span class="ck-updated" id="ck-updated"></span>
+      <button type="button" class="ck-btn" id="ck-refresh">Refresh</button>
+      <button type="button" class="ck-btn ck-btn-quiet" id="ck-lock">Lock</button>
+    </div>
+  </header>
+
+  <h2 class="label">At a glance</h2>
+  <div class="ck-tiles" id="ck-overview"></div>
+
+  <h2 class="label">Platforms</h2>
+  <div class="ck-platforms" id="ck-platforms"></div>
+</section>
+
+<noscript><p class="note">This dashboard needs JavaScript.</p></noscript>
+
+<script src="assets/js/theculekids-vault.js" defer></script>
+<script src="assets/js/theculekids.js" defer></script>
