@@ -143,3 +143,35 @@ anything — the page renders fully with JS disabled. Total page weight is rough
 
 Worth adding later: a real Open Graph image, and `alt` text discipline if you
 start using images in posts.
+
+## The Cule Kids dashboard (`/theculekids`)
+
+A password-gated page that pulls live podcast stats from each platform in the
+browser on every visit. Nothing is stored. It is hidden from the nav and the
+sitemap and marked `noindex`.
+
+- `pages/theculekids.html`, `assets/js/theculekids.js`, `assets/css/theculekids.css`
+- Account links live at the top of `assets/js/theculekids.js` (`ACCOUNTS`).
+
+**Password and API keys.** The password decrypts `assets/js/theculekids-vault.js`,
+which holds any API keys. To change the password or add a YouTube key:
+
+```bash
+node tools/theculekids-lock.js "<new password>" "<youtube api key>"
+# keep the current key, change only the password:
+OLD_PASSWORD="<old password>" node tools/theculekids-lock.js "<new password>"
+```
+
+This is light protection: the code is public and the check runs in the browser.
+Restrict the YouTube key in Google Cloud to HTTP referrers `jonathanchien.com/*`
+and to the YouTube Data API v3 only.
+
+**What each platform gives without a developer account**
+
+| Platform | Data |
+|---|---|
+| YouTube | Subscribers, views, likes, comments, top videos (needs a free Data API key) |
+| Apple Podcasts | Episode count, cadence, lengths, written reviews and ratings |
+| Spotify | Embedded player only; no public stats API |
+| TikTok | Official profile embed (followers, likes); data API needs an approved app |
+| Instagram | Nothing keyless; needs the Instagram API with a Business/Creator account |

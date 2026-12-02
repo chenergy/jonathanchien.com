@@ -1,0 +1,576 @@
+/* The Cule Kids dashboard (/theculekids).
+ *
+ * Everything here runs in the visitor's browser. Each platform is queried when
+ * the page loads (or on Refresh) and nothing is written anywhere. The password
+ * decrypts assets/js/theculekids-vault.js, which holds any API keys; see
+ * tools/theculekids-lock.js.
+ */
+(function () {
+  'use strict';
+
+  var ACCOUNTS = {
+    youtube:   { handle: 'theculekids', url: 'https://www.youtube.com/@theculekids' },
+    spotify:   { showId: '7I1qyze24fBhYNquCmvDbt', url: 'https://open.spotify.com/show/7I1qyze24fBhYNquCmvDbt' },
+    apple:     { id: '1896851092', country: 'us', url: 'https://podcasts.apple.com/us/podcast/the-cule-kids/id1896851092' },
+    tiktok:    { handle: 'theculekids', url: 'https://www.tiktok.com/@theculekids' },
+    instagram: { handle: 'theculekids', url: 'https://www.instagram.com/theculekids/' },
+  };
+
+  var PLATFORMS = [
+    { id: 'youtube',   name: 'YouTube',         load: loadYouTube },
+    { id: 'apple',     name: 'Apple Podcasts',  load: loadApple },
+    { id: 'spotify',   name: 'Spotify',         load: loadSpotify },
+    { id: 'tiktok',    name: 'TikTok',          load: loadTikTok },
+    { id: 'instagram', name: 'Instagram',       load: loadInstagram },
+  ];
+
+  // Headline tiles at the top. Platform loaders fill these in by key.
+  var OVERVIEW = [
+    { key: 'yt-subs',     label: 'YouTube subscribers' },
+    { key: 'yt-views',    label: 'YouTube lifetime views' },
+    { key: 'yt-30d',      label: 'YouTube views, last 30 days of uploads' },
+    { key: 'yt-engage',   label: 'YouTube engagement rate' },
+    { key: 'ap-episodes', label: 'Podcast episodes' },
+    { key: 'ap-latest',   label: 'Latest episode' },
+    { key: 'ap-rating',   label: 'Apple rating (recent reviews)' },
+  ];
+
+  var SESSION_KEY = 'ck-secrets';
+  var secrets = null;
+
+  /* ------------------------------------------------------------ helpers */
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === 'text') node.textContent = v;
+      else if (k === 'class') node.className = v;
+      else node.setAttribute(k, v === true ? '' : v);
+    });
+    [].concat(children || []).forEach(function (c) {
+      if (c == null || c === false) return;
+      node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return node;
+  }
+
+  var nfCompact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+  var nfFull = new Intl.NumberFormat('en-US');
+  function num(n) { return n == null || isNaN(n) ? '—' : (Math.abs(n) >= 10000 ? nfCompact.format(n) : nfFull.format(n)); }
+  function pct(n) { return n == null || isNaN(n) || !isFinite(n) ? '—' : (n * 100).toFixed(1) + '%'; }
+  function date(d) { return d ? new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'; }
+  function daysAgo(d) {
+    var days = Math.floor((Date.now() - new Date(d).getTime()) / 86400000);
+    if (days <= 0) return 'today';
+    if (days === 1) return 'yesterday';
+    return days + ' days ago';
+  }
+  function minutes(ms) {
+    if (!ms) return '—';
+    var m = Math.round(ms / 60000);
+    return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm';
+  }
+  function isoDurationSeconds(iso) {
+    var m = /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso || '');
+    if (!m) return 0;
+    return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0);
+  }
+
+  function fetchJson(url, timeoutMs) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || 15000);
+    return fetch(url, { signal: ctrl.signal })
+      .then(function (res) {
+        return res.json().catch(function () { return null; }).then(function (body) {
+          if (!res.ok) {
+            var msg = body && body.error && (body.error.message || body.error);
+            throw new Error('HTTP ' + res.status + (msg ? ': ' + msg : ''));
+          }
+          return body;
+        });
+      })
+      .finally(function () { clearTimeout(timer); });
+  }
+
+  // Apple's iTunes API supports JSONP, which sidesteps CORS entirely.
+  var jsonpCount = 0;
+  function jsonp(url, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var name = '__ckJsonp' + (++jsonpCount);
+      var script = document.createElement('script');
+      var timer = setTimeout(function () { cleanup(); reject(new Error('Timed out')); }, timeoutMs || 15000);
+      function cleanup() { clearTimeout(timer); delete window[name]; script.remove(); }
+      window[name] = function (data) { cleanup(); resolve(data); };
+      script.onerror = function () { cleanup(); reject(new Error('Request blocked or failed')); };
+      script.src = url + (url.indexOf('?') > -1 ? '&' : '?') + 'callback=' + name;
+      document.head.appendChild(script);
+    });
+  }
+
+  function tile(label, value, foot) {
+    var empty = value == null || value === '—';
+    return el('div', { class: 'ck-tile' }, [
+      el('div', { class: 'ck-tile-label', text: label }),
+      el('div', { class: 'ck-tile-value' + (empty ? ' is-empty' : ''), text: empty ? '—' : String(value) }),
+      foot ? el('div', { class: 'ck-tile-foot', text: foot }) : null,
+    ]);
+  }
+
+  function table(columns, rows) {
+    return el('div', { class: 'ck-table-wrap' }, el('table', { class: 'ck-table' }, [
+      el('thead', null, el('tr', null, columns.map(function (c) {
+        return el('th', { class: c.num ? 'num' : null, scope: 'col', text: c.label });
+      }))),
+      el('tbody', null, rows.map(function (r) {
+        return el('tr', null, columns.map(function (c) {
+          var v = c.get(r);
+          return el('td', { class: c.num ? 'num' : null }, typeof v === 'object' && v ? v : String(v == null ? '—' : v));
+        }));
+      })),
+    ]));
+  }
+
+  function link(href, text) { return el('a', { href: href, target: '_blank', rel: 'noopener noreferrer', text: text }); }
+
+  function setOverview(key, value, foot) {
+    var slot = document.querySelector('[data-overview="' + key + '"]');
+    if (!slot) return;
+    var def = OVERVIEW.filter(function (o) { return o.key === key; })[0];
+    slot.replaceChildren(tile(def.label, value, foot));
+  }
+
+  /* ---------------------------------------------------------- bar chart */
+
+  // Single-series bars. Hover shows the exact value; the table beside it
+  // carries the same numbers for anyone who can't use the chart.
+  function barChart(items) {
+    var wrap = el('div', { class: 'ck-chart' });
+    var tip = el('div', { class: 'ck-tip', hidden: true });
+    wrap.appendChild(tip);
+
+    function draw() {
+      var old = wrap.querySelector('svg');
+      if (old) old.remove();
+      var W = Math.max(wrap.clientWidth || 600, 240), H = 150, padL = 36, padB = 4, padT = 6;
+      var max = Math.max.apply(null, items.map(function (i) { return i.value; }).concat([1]));
+      var niceMax = niceCeil(max);
+      var plotW = W - padL, plotH = H - padB - padT;
+      var slot = plotW / items.length, gap = 2, bw = Math.max(slot - gap, 2);
+      var ns = 'http://www.w3.org/2000/svg';
+      var svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      svg.setAttribute('role', 'img');
+      svg.setAttribute('aria-label', 'Views per upload, oldest to newest');
+
+      [0, 0.5, 1].forEach(function (f) {
+        var y = padT + plotH - f * plotH;
+        var line = document.createElementNS(ns, 'line');
+        line.setAttribute('class', f === 0 ? 'axis' : 'grid');
+        line.setAttribute('x1', padL); line.setAttribute('x2', W);
+        line.setAttribute('y1', y); line.setAttribute('y2', y);
+        svg.appendChild(line);
+        var t = document.createElementNS(ns, 'text');
+        t.setAttribute('class', 'tick'); t.setAttribute('x', padL - 6); t.setAttribute('y', y + 3);
+        t.setAttribute('text-anchor', 'end');
+        t.textContent = nfCompact.format(niceMax * f);
+        svg.appendChild(t);
+      });
+
+      items.forEach(function (item, i) {
+        var h = Math.max((item.value / niceMax) * plotH, item.value > 0 ? 2 : 0);
+        var x = padL + i * slot + gap / 2, y = padT + plotH - h;
+        var r = Math.min(4, bw / 2, h);
+        var bar = document.createElementNS(ns, 'path');
+        bar.setAttribute('class', 'bar');
+        // Rounded top, square base anchored to the axis.
+        bar.setAttribute('d', 'M' + x + ',' + (padT + plotH) +
+          'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y +
+          'H' + (x + bw - r) + 'Q' + (x + bw) + ',' + y + ' ' + (x + bw) + ',' + (y + r) +
+          'V' + (padT + plotH) + 'Z');
+        var hit = document.createElementNS(ns, 'rect');
+        hit.setAttribute('class', 'hit');
+        hit.setAttribute('x', padL + i * slot); hit.setAttribute('width', slot);
+        hit.setAttribute('y', padT); hit.setAttribute('height', plotH);
+        var title = document.createElementNS(ns, 'title');
+        title.textContent = item.label + ': ' + nfFull.format(item.value) + ' views';
+        hit.appendChild(title);
+        hit.addEventListener('mouseenter', function () {
+          bar.classList.add('is-hover');
+          tip.replaceChildren(el('strong', { text: nfFull.format(item.value) + ' views' }), document.createTextNode(item.label));
+          tip.hidden = false;
+          var left = Math.min(Math.max(x + bw / 2 - 90, 0), W - 180);
+          tip.style.left = left + 'px';
+          tip.style.top = Math.max(y - 52, -40) + 'px';
+        });
+        hit.addEventListener('mouseleave', function () { bar.classList.remove('is-hover'); tip.hidden = true; });
+        svg.appendChild(bar);
+        svg.appendChild(hit);
+      });
+      wrap.insertBefore(svg, tip);
+    }
+
+    requestAnimationFrame(draw);
+    if (window.ResizeObserver) new ResizeObserver(function () { draw(); }).observe(wrap);
+    return wrap;
+  }
+
+  function niceCeil(v) {
+    var p = Math.pow(10, Math.floor(Math.log10(v)));
+    var m = v / p;
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+  }
+
+  /* ---------------------------------------------------------- platforms */
+
+  function loadYouTube() {
+    var key = secrets && secrets.youtubeApiKey;
+    if (!key) {
+      return Promise.resolve({
+        status: 'off', statusText: 'Needs an API key',
+        message: 'YouTube only shares view, like and comment counts through the YouTube Data API, which needs a free API key. ' +
+          'Once a key is added, this card shows subscribers, views, engagement, top videos and recent comments.',
+      });
+    }
+    var api = 'https://www.googleapis.com/youtube/v3/';
+    var q = function (path, params) {
+      params.key = key;
+      return fetchJson(api + path + '?' + new URLSearchParams(params));
+    };
+    var channel;
+    return q('channels', { part: 'snippet,statistics,contentDetails', forHandle: '@' + ACCOUNTS.youtube.handle })
+      .then(function (res) {
+        channel = res.items && res.items[0];
+        if (!channel) throw new Error('Channel @' + ACCOUNTS.youtube.handle + ' not found');
+        return q('playlistItems', { part: 'contentDetails', maxResults: 50, playlistId: channel.contentDetails.relatedPlaylists.uploads });
+      })
+      .then(function (res) {
+        var ids = (res.items || []).map(function (i) { return i.contentDetails.videoId; });
+        if (!ids.length) return { items: [] };
+        return q('videos', { part: 'snippet,statistics,contentDetails', id: ids.join(',') });
+      })
+      .then(function (res) {
+        var videos = (res.items || []).map(function (v) {
+          var s = v.statistics || {};
+          return {
+            id: v.id, title: v.snippet.title, published: v.snippet.publishedAt,
+            seconds: isoDurationSeconds(v.contentDetails.duration),
+            views: +s.viewCount || 0, likes: +s.likeCount || 0, comments: +s.commentCount || 0,
+          };
+        }).sort(function (a, b) { return new Date(b.published) - new Date(a.published); });
+
+        var comments = q('commentThreads', { part: 'snippet', allThreadsRelatedToChannelId: channel.id, maxResults: 8, order: 'time' })
+          .then(function (r) { return r.items || []; })
+          .catch(function () { return null; });
+
+        return comments.then(function (threads) { return renderYouTube(channel, videos, threads); });
+      });
+  }
+
+  function renderYouTube(channel, videos, threads) {
+    var st = channel.statistics;
+    var sum = function (arr, k) { return arr.reduce(function (a, v) { return a + v[k]; }, 0); };
+    var cutoff = Date.now() - 30 * 86400000;
+    var recent = videos.filter(function (v) { return new Date(v.published).getTime() >= cutoff; });
+    var views = sum(videos, 'views'), likes = sum(videos, 'likes'), comments = sum(videos, 'comments');
+    var engagement = views ? (likes + comments) / views : null;
+    var shorts = videos.filter(function (v) { return v.seconds && v.seconds <= 180; });
+    var longs = videos.filter(function (v) { return v.seconds > 180; });
+    var subs = st.hiddenSubscriberCount ? null : +st.subscriberCount;
+
+    setOverview('yt-subs', num(subs));
+    setOverview('yt-views', num(+st.viewCount));
+    setOverview('yt-30d', num(sum(recent, 'views')), recent.length + ' upload' + (recent.length === 1 ? '' : 's'));
+    setOverview('yt-engage', pct(engagement), 'likes + comments ÷ views');
+
+    var n = videos.length;
+    var tiles = [
+      tile('Subscribers', num(subs)),
+      tile('Lifetime views', num(+st.viewCount)),
+      tile('Videos', num(+st.videoCount)),
+      tile('Avg views / video', num(n ? Math.round(views / n) : null), 'last ' + n + ' uploads'),
+      tile('Likes', num(likes), 'last ' + n + ' uploads'),
+      tile('Comments', num(comments), 'last ' + n + ' uploads'),
+      tile('Avg views, Shorts', num(shorts.length ? Math.round(sum(shorts, 'views') / shorts.length) : null), shorts.length + ' Shorts'),
+      tile('Avg views, long-form', num(longs.length ? Math.round(sum(longs, 'views') / longs.length) : null), longs.length + ' videos'),
+    ];
+
+    var watch = function (v) { return link('https://www.youtube.com/watch?v=' + v.id, v.title); };
+    var chartItems = videos.slice(0, 16).reverse().map(function (v) { return { label: v.title, value: v.views }; });
+    var top = videos.slice().sort(function (a, b) { return b.views - a.views; }).slice(0, 10);
+    var cols = [
+      { label: 'Video', get: watch },
+      { label: 'Posted', get: function (v) { return date(v.published); } },
+      { label: 'Views', num: true, get: function (v) { return nfFull.format(v.views); } },
+      { label: 'Likes', num: true, get: function (v) { return nfFull.format(v.likes); } },
+      { label: 'Comments', num: true, get: function (v) { return nfFull.format(v.comments); } },
+    ];
+
+    var details = [
+      el('h3', { class: 'ck-section-title', text: 'Views per upload (last ' + chartItems.length + ', oldest → newest)' }),
+      chartItems.length ? barChart(chartItems) : el('p', { class: 'ck-msg', text: 'No uploads yet.' }),
+      el('h3', { class: 'ck-section-title', text: 'Top videos (of the last ' + n + ' uploads)' }),
+      table(cols, top),
+      el('h3', { class: 'ck-section-title', text: 'Recent uploads' }),
+      table(cols, videos.slice(0, 10)),
+      el('h3', { class: 'ck-section-title', text: 'Recent comments' }),
+      threads === null
+        ? el('p', { class: 'ck-msg', text: 'Comments could not be loaded (they may be turned off, or the key lacks access).' })
+        : threads.length
+          ? el('ul', { class: 'ck-quotes' }, threads.map(function (t) {
+              var c = t.snippet.topLevelComment.snippet;
+              return el('li', null, [
+                el('div', { class: 'who', text: c.authorDisplayName + ' · ' + daysAgo(c.publishedAt) }),
+                el('div', { text: c.textOriginal }),
+              ]);
+            }))
+          : el('p', { class: 'ck-msg', text: 'No comments yet.' }),
+    ];
+
+    return { status: 'ok', statusText: 'Live', tiles: tiles, details: details };
+  }
+
+  function loadApple() {
+    var a = ACCOUNTS.apple;
+    var lookup = jsonp('https://itunes.apple.com/lookup?id=' + a.id + '&country=' + a.country + '&media=podcast&entity=podcastEpisode&limit=200');
+    // Apple's public reviews feed. Usually reachable from browsers; if not, the card says so.
+    var reviews = fetchJson('https://itunes.apple.com/' + a.country + '/rss/customerreviews/id=' + a.id + '/sortby=mostrecent/json')
+      .then(function (res) {
+        var entries = res && res.feed && res.feed.entry;
+        if (!entries) return [];
+        return [].concat(entries).filter(function (e) { return e['im:rating']; }).map(function (e) {
+          return {
+            author: e.author && e.author.name && e.author.name.label,
+            rating: +e['im:rating'].label,
+            title: e.title && e.title.label,
+            body: e.content && e.content.label,
+            updated: e.updated && e.updated.label,
+          };
+        });
+      })
+      .catch(function () { return null; });
+
+    return Promise.all([lookup, reviews]).then(function (r) {
+      var results = (r[0] && r[0].results) || [];
+      var show = results.filter(function (x) { return x.kind === 'podcast' || x.wrapperType === 'track'; })[0];
+      var eps = results.filter(function (x) { return x.wrapperType === 'podcastEpisode' || x.kind === 'podcast-episode'; })
+        .sort(function (x, y) { return new Date(y.releaseDate) - new Date(x.releaseDate); });
+      if (!show && !eps.length) throw new Error('Show not found in the Apple directory');
+
+      var count = eps.length || (show && show.trackCount);
+      var latest = eps[0];
+      var gaps = [];
+      for (var i = 0; i < Math.min(eps.length - 1, 10); i++) {
+        gaps.push((new Date(eps[i].releaseDate) - new Date(eps[i + 1].releaseDate)) / 86400000);
+      }
+      var avgGap = gaps.length ? gaps.reduce(function (s, g) { return s + g; }, 0) / gaps.length : null;
+      var lengths = eps.map(function (e) { return e.trackTimeMillis; }).filter(Boolean);
+      var avgLen = lengths.length ? lengths.reduce(function (s, l) { return s + l; }, 0) / lengths.length : null;
+      var last30 = eps.filter(function (e) { return Date.now() - new Date(e.releaseDate) < 30 * 86400000; }).length;
+
+      var revs = r[1];
+      var avgRating = revs && revs.length ? revs.reduce(function (s, x) { return s + x.rating; }, 0) / revs.length : null;
+
+      setOverview('ap-episodes', num(count));
+      setOverview('ap-latest', latest ? daysAgo(latest.releaseDate) : '—', latest ? latest.trackName : null);
+      setOverview('ap-rating', avgRating ? avgRating.toFixed(1) + ' ★' : '—',
+        revs === null ? 'not reachable' : (revs.length + ' written review' + (revs.length === 1 ? '' : 's')));
+
+      var tiles = [
+        tile('Episodes', num(count)),
+        tile('Episodes, last 30 days', num(last30)),
+        tile('Latest episode', latest ? daysAgo(latest.releaseDate) : '—'),
+        tile('Avg days between', avgGap == null ? '—' : avgGap.toFixed(1), 'last ' + (gaps.length + 1) + ' episodes'),
+        tile('Avg length', avgLen ? minutes(avgLen) : '—'),
+        tile('Avg rating', avgRating ? avgRating.toFixed(1) + ' ★' : '—', revs === null ? 'feed not reachable' : 'from ' + revs.length + ' written reviews'),
+      ];
+
+      var details = [
+        el('h3', { class: 'ck-section-title', text: 'Episodes' }),
+        eps.length ? table([
+          { label: 'Episode', get: function (e) { return e.trackViewUrl ? link(e.trackViewUrl, e.trackName) : e.trackName; } },
+          { label: 'Released', get: function (e) { return date(e.releaseDate); } },
+          { label: 'Length', num: true, get: function (e) { return minutes(e.trackTimeMillis); } },
+        ], eps.slice(0, 25)) : el('p', { class: 'ck-msg', text: 'No episodes listed yet.' }),
+        el('h3', { class: 'ck-section-title', text: 'Recent written reviews' }),
+        revs === null
+          ? el('p', { class: 'ck-msg', text: "Apple's reviews feed didn't respond to the browser this time." })
+          : revs.length
+            ? el('ul', { class: 'ck-quotes' }, revs.slice(0, 10).map(function (x) {
+                return el('li', null, [
+                  el('div', { class: 'who', text: '★'.repeat(x.rating) + '☆'.repeat(5 - x.rating) + ' · ' + (x.author || 'Anonymous') + (x.updated ? ' · ' + date(x.updated) : '') }),
+                  x.title ? el('strong', { text: x.title }) : null,
+                  el('div', { text: x.body || '' }),
+                ]);
+              }))
+            : el('p', { class: 'ck-msg', text: 'No written reviews yet. Star-only ratings are not published by Apple.' }),
+      ];
+
+      return {
+        status: 'ok', statusText: 'Live', tiles: tiles, details: details,
+        message: 'Apple does not publish play or listener counts. Those are only in Apple Podcasts Connect.',
+      };
+    });
+  }
+
+  function loadSpotify() {
+    var s = ACCOUNTS.spotify;
+    return fetchJson('https://open.spotify.com/oembed?url=' + encodeURIComponent(s.url))
+      .catch(function () { return null; })
+      .then(function (o) {
+        return {
+          status: 'warn', statusText: 'Embed only',
+          message: 'Spotify has no public source for plays, followers or ratings. They live in Spotify for Creators, which has no API. ' +
+            (o && o.title ? 'Listed as "' + o.title + '".' : ''),
+          embed: el('iframe', {
+            src: 'https://open.spotify.com/embed/show/' + s.showId, height: '232', loading: 'lazy',
+            allow: 'encrypted-media', title: 'The Cule Kids on Spotify',
+          }),
+        };
+      });
+  }
+
+  function loadTikTok() {
+    var t = ACCOUNTS.tiktok;
+    // TikTok's official creator embed shows follower and like counts.
+    var quote = el('blockquote', {
+      class: 'tiktok-embed', cite: t.url, 'data-unique-id': t.handle, 'data-embed-type': 'creator',
+      style: 'max-width: 780px; min-width: 288px; margin: 0;',
+    }, el('section', null, link(t.url, '@' + t.handle)));
+    var wrap = el('div', null, quote);
+    setTimeout(function () {
+      var old = document.querySelector('script[data-ck-tiktok]');
+      if (old) old.remove();
+      document.body.appendChild(el('script', { src: 'https://www.tiktok.com/embed.js', async: true, 'data-ck-tiktok': true }));
+    }, 0);
+    return Promise.resolve({
+      status: 'warn', statusText: 'Embed only',
+      message: "TikTok's data API needs an approved developer app. Until then, TikTok's own profile embed below shows followers and total likes.",
+      embed: wrap,
+    });
+  }
+
+  function loadInstagram() {
+    return Promise.resolve({
+      status: 'off', statusText: 'Not connected',
+      message: 'Instagram has no keyless data. Followers, reach and comments need the Instagram API, which requires a Business or Creator account, ' +
+        'a Meta developer app, and an access token.',
+    });
+  }
+
+  /* ------------------------------------------------------------ render */
+
+  function renderShell() {
+    var overview = document.getElementById('ck-overview');
+    overview.replaceChildren.apply(overview, OVERVIEW.map(function (o) {
+      return el('div', { 'data-overview': o.key }, tile(o.label, '—'));
+    }));
+
+    var host = document.getElementById('ck-platforms');
+    host.replaceChildren.apply(host, PLATFORMS.map(function (p) {
+      return el('article', { class: 'ck-card', id: 'ck-' + p.id }, [
+        el('div', { class: 'ck-card-head' }, [
+          el('h3', { class: 'ck-card-title' }, link(ACCOUNTS[p.id].url, p.name)),
+          el('span', { class: 'ck-status', text: 'Loading…' }),
+        ]),
+        el('div', { class: 'ck-card-body' }),
+      ]);
+    }));
+  }
+
+  function renderCard(p, result) {
+    var card = document.getElementById('ck-' + p.id);
+    var status = card.querySelector('.ck-status');
+    status.className = 'ck-status is-' + result.status;
+    status.textContent = result.statusText;
+    var body = card.querySelector('.ck-card-body');
+    body.replaceChildren();
+    if (result.tiles) body.appendChild(el('div', { class: 'ck-tiles' }, result.tiles));
+    if (result.message) body.appendChild(el('p', { class: 'ck-msg', text: result.message }));
+    if (result.embed) body.appendChild(el('div', { class: 'ck-embed' }, result.embed));
+    if (result.details) {
+      body.appendChild(el('details', { class: 'ck-details' }, [el('summary', { text: 'Details' })].concat(result.details)));
+    }
+  }
+
+  function loadAll() {
+    var btn = document.getElementById('ck-refresh');
+    btn.disabled = true;
+    renderShell();
+    return Promise.all(PLATFORMS.map(function (p) {
+      return p.load().catch(function (err) {
+        return { status: 'warn', statusText: 'Error', message: "Couldn't load " + p.name + ': ' + (err && err.message || err) };
+      }).then(function (result) { renderCard(p, result); });
+    })).then(function () {
+      btn.disabled = false;
+      document.getElementById('ck-updated').textContent = 'Updated ' +
+        new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    });
+  }
+
+  /* -------------------------------------------------------------- gate */
+
+  function b64(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+
+  function unlock(password) {
+    var v = window.CULE_VAULT;
+    if (!v) return Promise.reject(new Error('Dashboard is not set up yet.'));
+    if (!window.crypto || !crypto.subtle) return Promise.reject(new Error('This browser cannot unlock the dashboard (needs HTTPS).'));
+    return crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey'])
+      .then(function (base) {
+        return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(v.salt), iterations: v.iterations, hash: 'SHA-256' },
+          base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      })
+      .then(function (key) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(v.iv) }, key, b64(v.data)); })
+      .then(function (plain) {
+        var data = JSON.parse(new TextDecoder().decode(plain));
+        if (!data.ok) throw new Error('bad');
+        return data;
+      })
+      .catch(function (err) {
+        if (err && err.message && err.message !== 'bad' && err.name !== 'OperationError') throw err;
+        throw new Error('Wrong password.');
+      });
+  }
+
+  function showDashboard() {
+    document.getElementById('ck-gate').hidden = true;
+    document.getElementById('ck-dash').hidden = false;
+    loadAll();
+  }
+
+  function init() {
+    try { secrets = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch (e) { secrets = null; }
+    if (secrets) return showDashboard();
+
+    var form = document.getElementById('ck-gate-form');
+    var input = document.getElementById('ck-password');
+    var error = document.getElementById('ck-gate-error');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var button = form.querySelector('button');
+      button.disabled = true;
+      error.hidden = true;
+      unlock(input.value).then(function (data) {
+        secrets = data;
+        // Kept only for this browser tab, so a reload doesn't re-ask.
+        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(data)); } catch (err) {}
+        input.value = '';
+        showDashboard();
+      }, function (err) {
+        error.textContent = err.message;
+        error.hidden = false;
+        input.select();
+      }).finally(function () { button.disabled = false; });
+    });
+  }
+
+  document.getElementById('ck-refresh').addEventListener('click', loadAll);
+  document.getElementById('ck-lock').addEventListener('click', function () {
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+    location.reload();
+  });
+
+  init();
+})();
