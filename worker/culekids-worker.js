@@ -13,13 +13,16 @@
  * Variables (type "Text"):
  *   TIKTOK_CLIENT_KEY     TikTok app client key
  * Bindings:
- *   TOKENS                a KV namespace (stores the TikTok login)
+ *   TOKENS                a KV namespace (stores the TikTok login and uploaded Spotify CSVs)
  *
  * Routes:
  *   GET /instagram/<graph path>?<params>  →  graph.facebook.com/v26.0/<graph path>
  *   GET /tiktok/login?key=<WORKER_TOKEN>  →  starts the one-time TikTok login
  *   GET /tiktok/callback                  ←  TikTok redirects here after login
  *   GET /tiktok/summary                   →  profile stats + recent videos
+ *   GET    /spotify/files                 →  uploaded Spotify for Creators CSV exports
+ *   POST   /spotify/files?name=<file>     ←  upload one (body = CSV text)
+ *   DELETE /spotify/files?name=<file>     →  remove one
  */
 
 const ALLOWED_ORIGINS = [
@@ -42,6 +45,8 @@ const INSTAGRAM_PATHS = [
 const TIKTOK_API = 'https://open.tiktokapis.com/v2/';
 const TIKTOK_SCOPES = 'user.info.basic,user.info.stats,video.list';
 const TIKTOK_KV_KEY = 'tiktok-login';
+const SPOTIFY_PREFIX = 'spotify:';
+const SPOTIFY_MAX_BYTES = 2 * 1024 * 1024;
 
 export default {
   async fetch(request, env) {
@@ -49,8 +54,8 @@ export default {
     const origin = request.headers.get('Origin') || '';
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
-      'Access-Control-Allow-Methods': 'GET, OPTIONS',
-      'Access-Control-Allow-Headers': 'Authorization',
+      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
       'Access-Control-Max-Age': '86400',
       Vary: 'Origin',
     };
@@ -59,7 +64,10 @@ export default {
     });
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    if (request.method !== 'GET') return reply(405, { error: { message: 'Method not allowed' } });
+    const isSpotify = url.pathname === '/spotify/files';
+    if (request.method !== 'GET' && !(isSpotify && ['POST', 'DELETE'].includes(request.method))) {
+      return reply(405, { error: { message: 'Method not allowed' } });
+    }
 
     // Browser-navigation routes for the one-time TikTok login (no Authorization header possible).
     if (url.pathname === '/tiktok/login') return tiktokLogin(url, env);
@@ -83,6 +91,15 @@ export default {
         status: upstream.status,
         headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
       });
+    }
+
+    if (isSpotify) {
+      if (!env.TOKENS) return reply(500, { error: { message: 'The TOKENS KV namespace is not bound to the Worker' } });
+      try {
+        return reply(200, await spotifyFiles(request, url, env));
+      } catch (err) {
+        return reply(err.status || 500, { error: { message: err.message } });
+      }
     }
 
     if (url.pathname === '/tiktok/summary') {
@@ -228,6 +245,36 @@ async function tiktokSummary(env) {
     cursor = page.cursor;
   }
   return { user, videos };
+}
+
+/* --------------------------------------------------------------- Spotify */
+
+// Spotify for Creators has no API, so the hosts export CSVs and upload them
+// from the dashboard. They're kept privately in KV (never in the public repo).
+async function spotifyFiles(request, url, env) {
+  if (request.method === 'GET') {
+    const listed = await env.TOKENS.list({ prefix: SPOTIFY_PREFIX });
+    const files = await Promise.all(listed.keys.map(async (k) => {
+      const { value, metadata } = await env.TOKENS.getWithMetadata(k.name);
+      return { name: k.name.slice(SPOTIFY_PREFIX.length), uploadedAt: metadata && metadata.uploadedAt, csv: value };
+    }));
+    files.sort((a, b) => String(b.uploadedAt).localeCompare(String(a.uploadedAt)));
+    return { files };
+  }
+
+  const name = (url.searchParams.get('name') || '').trim();
+  if (!/^[\w .()\-]{1,120}$/.test(name)) throw Object.assign(new Error('Invalid file name'), { status: 400 });
+
+  if (request.method === 'DELETE') {
+    await env.TOKENS.delete(SPOTIFY_PREFIX + name);
+    return { deleted: name };
+  }
+
+  const csv = await request.text();
+  if (!csv.trim()) throw Object.assign(new Error('The file is empty'), { status: 400 });
+  if (csv.length > SPOTIFY_MAX_BYTES) throw Object.assign(new Error('The file is larger than 2 MB'), { status: 413 });
+  await env.TOKENS.put(SPOTIFY_PREFIX + name, csv, { metadata: { uploadedAt: new Date().toISOString() } });
+  return { saved: name };
 }
 
 function safeEqual(a, b) {

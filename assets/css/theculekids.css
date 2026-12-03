@@ -105,3 +105,8 @@
 .ck-embed { margin-top: var(--space-m); }
 .ck-embed iframe { width: 100%; border: 0; border-radius: 12px; }
 .ck-table td:nth-child(2) { white-space: nowrap; }
+
+/* Spotify CSV upload */
+.ck-upload { display: flex; gap: var(--space-s); align-items: center; margin-top: var(--space-s); flex-wrap: wrap; }
+.ck-upload label.ck-btn { display: inline-block; }
+.ck-file { display: flex; justify-content: space-between; align-items: center; gap: var(--space-s); }
