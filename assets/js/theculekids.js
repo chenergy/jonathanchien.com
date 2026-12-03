@@ -32,6 +32,8 @@
     { key: 'yt-engage',   label: 'YouTube engagement rate' },
     { key: 'ig-followers', label: 'Instagram followers' },
     { key: 'ig-engage',   label: 'Instagram engagement per post' },
+    { key: 'tt-followers', label: 'TikTok followers' },
+    { key: 'tt-30d',      label: 'TikTok views, last 30 days of videos' },
     { key: 'ap-episodes', label: 'Podcast episodes' },
     { key: 'ap-latest',   label: 'Latest episode' },
     { key: 'ap-rating',   label: 'Apple rating (recent reviews)' },
@@ -436,22 +438,96 @@
 
   function loadTikTok() {
     var t = ACCOUNTS.tiktok;
-    // TikTok's official creator embed shows follower and like counts.
-    var quote = el('blockquote', {
-      class: 'tiktok-embed', cite: t.url, 'data-unique-id': t.handle, 'data-embed-type': 'creator',
-      style: 'max-width: 780px; min-width: 288px; margin: 0;',
-    }, el('section', null, link(t.url, '@' + t.handle)));
-    var wrap = el('div', null, quote);
-    setTimeout(function () {
-      var old = document.querySelector('script[data-ck-tiktok]');
-      if (old) old.remove();
-      document.body.appendChild(el('script', { src: 'https://www.tiktok.com/embed.js', async: true, 'data-ck-tiktok': true }));
-    }, 0);
-    return Promise.resolve({
-      status: 'warn', statusText: 'Embed only',
-      message: "TikTok's data API needs an approved developer app. Until then, TikTok's own profile embed below shows followers and total likes.",
-      embed: wrap,
-    });
+    var worker = secrets && secrets.workerUrl && secrets.workerToken;
+    var base = worker ? secrets.workerUrl.replace(/\/$/, '') : null;
+
+    function embedFallback(status, statusText, message, extra) {
+      // TikTok's official creator embed shows follower and like counts.
+      var quote = el('blockquote', {
+        class: 'tiktok-embed', cite: t.url, 'data-unique-id': t.handle, 'data-embed-type': 'creator',
+        style: 'max-width: 780px; min-width: 288px; margin: 0;',
+      }, el('section', null, link(t.url, '@' + t.handle)));
+      setTimeout(function () {
+        var old = document.querySelector('script[data-ck-tiktok]');
+        if (old) old.remove();
+        document.body.appendChild(el('script', { src: 'https://www.tiktok.com/embed.js', async: true, 'data-ck-tiktok': true }));
+      }, 0);
+      return { status: status, statusText: statusText, message: message, embed: el('div', null, [extra, quote]) };
+    }
+
+    if (!worker) {
+      return Promise.resolve(embedFallback('warn', 'Embed only',
+        "TikTok's own profile embed below shows followers and total likes. Detailed stats come through the dashboard's Worker."));
+    }
+
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, 25000);
+    return fetch(base + '/tiktok/summary', { signal: ctrl.signal, headers: { Authorization: 'Bearer ' + secrets.workerToken } })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (body) {
+          if (res.ok) return renderTikTok(body.user || {}, body.videos || []);
+          var err = body.error || {};
+          if (err.code === 'not_connected') {
+            var connect = el('p', { class: 'ck-msg' }, [
+              link(base + '/tiktok/login?key=' + encodeURIComponent(secrets.workerToken), 'Connect TikTok'),
+              ' (one-time login as @' + t.handle + '; it stays connected for about a year).',
+            ]);
+            return embedFallback('off', 'Not connected', err.message + '.', connect);
+          }
+          throw new Error(err.message || 'HTTP ' + res.status);
+        });
+      })
+      .finally(function () { clearTimeout(timer); });
+  }
+
+  function renderTikTok(user, rawVideos) {
+    var sum = function (arr, k) { return arr.reduce(function (a, v) { return a + (v[k] || 0); }, 0); };
+    var videos = rawVideos.map(function (v) {
+      return {
+        url: v.share_url, when: v.create_time ? v.create_time * 1000 : null,
+        title: ((v.title || v.video_description || '').split('\n')[0].slice(0, 90)) || '(no caption)',
+        views: v.view_count || 0, likes: v.like_count || 0, comments: v.comment_count || 0, shares: v.share_count || 0,
+      };
+    }).sort(function (a, b) { return (b.when || 0) - (a.when || 0); });
+    var n = videos.length;
+    var views = sum(videos, 'views');
+    var engagement = views ? (sum(videos, 'likes') + sum(videos, 'comments') + sum(videos, 'shares')) / views : null;
+    var recent = videos.filter(function (v) { return v.when && Date.now() - v.when < 30 * 86400000; });
+
+    setOverview('tt-followers', num(user.follower_count));
+    setOverview('tt-30d', num(sum(recent, 'views')), recent.length + ' video' + (recent.length === 1 ? '' : 's'));
+
+    var tiles = [
+      tile('Followers', num(user.follower_count)),
+      tile('Total likes', num(user.likes_count)),
+      tile('Videos', num(user.video_count)),
+      tile('Avg views / video', num(n ? Math.round(views / n) : null), 'last ' + n + ' videos'),
+      tile('Views, last 30 days', num(sum(recent, 'views')), 'on ' + recent.length + ' new videos'),
+      tile('Shares', num(sum(videos, 'shares')), 'last ' + n + ' videos'),
+      tile('Engagement rate', pct(engagement), 'likes + comments + shares ÷ views'),
+    ];
+    var cols = [
+      { label: 'Video', get: function (v) { return v.url ? link(v.url, v.title) : v.title; } },
+      { label: 'Posted', get: function (v) { return v.when ? date(v.when) : '—'; } },
+      { label: 'Views', num: true, get: function (v) { return nfFull.format(v.views); } },
+      { label: 'Likes', num: true, get: function (v) { return nfFull.format(v.likes); } },
+      { label: 'Comments', num: true, get: function (v) { return nfFull.format(v.comments); } },
+      { label: 'Shares', num: true, get: function (v) { return nfFull.format(v.shares); } },
+    ];
+    var chartItems = videos.slice(0, 16).reverse().map(function (v) { return { label: v.title, value: v.views }; });
+    var top = videos.slice().sort(function (a, b) { return b.views - a.views; }).slice(0, 10);
+
+    return {
+      status: 'ok', statusText: 'Live', tiles: tiles,
+      details: [
+        el('h3', { class: 'ck-section-title', text: 'Views per video (last ' + chartItems.length + ', oldest → newest)' }),
+        chartItems.length ? barChart(chartItems, 'views', 'TikTok views per video, oldest to newest') : el('p', { class: 'ck-msg', text: 'No videos yet.' }),
+        el('h3', { class: 'ck-section-title', text: 'Top videos (of the last ' + n + ')' }),
+        table(cols, top),
+        el('h3', { class: 'ck-section-title', text: 'Recent videos' }),
+        table(cols, videos.slice(0, 10)),
+      ],
+    };
   }
 
   // Instagram API with Unified login (graph.facebook.com). The token comes from

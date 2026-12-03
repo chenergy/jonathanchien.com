@@ -24,4 +24,13 @@ OLD_PASSWORD="<password>" node tools/theculekids-lock.js "<password>" \
   workerUrl=https://culekids-api.<subdomain>.workers.dev workerToken=<WORKER_TOKEN> instagramToken=
 ```
 
+## TikTok
+
+1. **Storage → KV → Create** a namespace called `culekids-tokens`.
+2. In the Worker: **Settings → Bindings → Add → KV namespace**, variable name `TOKENS`, pick `culekids-tokens`.
+3. **Settings → Variables and secrets**: add `TIKTOK_CLIENT_KEY` (type Text) and `TIKTOK_CLIENT_SECRET` (type Secret).
+4. In the TikTok developer app, set the Login Kit redirect URI to `https://<worker url>/tiktok/callback`.
+5. Unlock the dashboard and click **Connect TikTok** on the TikTok card. Log in as the show's account once;
+   the Worker keeps the login in KV and refreshes it daily (the refresh token lasts about a year).
+
 To update the code later, repeat step 3. To rotate the Instagram token, edit `IG_TOKEN` in step 4.
