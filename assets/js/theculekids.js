@@ -34,6 +34,7 @@
     { key: 'ig-engage',   label: 'Instagram engagement per post' },
     { key: 'tt-followers', label: 'TikTok followers' },
     { key: 'tt-30d',      label: 'TikTok views, last 30 days of videos' },
+    { key: 'sp-plays',    label: 'Spotify plays (from upload)' },
     { key: 'ap-episodes', label: 'Podcast episodes' },
     { key: 'ap-latest',   label: 'Latest episode' },
     { key: 'ap-rating',   label: 'Apple rating (recent reviews)' },
@@ -419,21 +420,231 @@
     });
   }
 
+  /* Spotify: no API. Hosts export CSVs from Spotify for Creators and upload
+   * them here; the Worker keeps them privately in KV. Columns are detected
+   * from the file, so overview and per-episode exports both work. */
   function loadSpotify() {
     var s = ACCOUNTS.spotify;
-    return fetchJson('https://open.spotify.com/oembed?url=' + encodeURIComponent(s.url))
-      .catch(function () { return null; })
-      .then(function (o) {
-        return {
-          status: 'warn', statusText: 'Embed only',
-          message: 'Spotify has no public source for plays, followers or ratings. They live in Spotify for Creators, which has no API. ' +
-            (o && o.title ? 'Listed as "' + o.title + '".' : ''),
-          embed: el('iframe', {
-            src: 'https://open.spotify.com/embed/show/' + s.showId, height: '232', loading: 'lazy',
-            allow: 'encrypted-media', title: 'The Cule Kids on Spotify',
-          }),
-        };
+    var embed = el('iframe', {
+      src: 'https://open.spotify.com/embed/show/' + s.showId, height: '152', loading: 'lazy',
+      allow: 'encrypted-media', title: 'The Cule Kids on Spotify',
+    });
+    var worker = secrets && secrets.workerUrl && secrets.workerToken;
+    if (!worker) {
+      return Promise.resolve({
+        status: 'warn', statusText: 'Embed only', embed: embed,
+        message: 'Spotify has no API. Connect the dashboard Worker to upload CSV exports from Spotify for Creators.',
       });
+    }
+    var base = secrets.workerUrl.replace(/\/$/, '') + '/spotify/files';
+    var auth = { Authorization: 'Bearer ' + secrets.workerToken };
+
+    return fetchJson(base, 20000, auth).then(function (res) {
+      var files = (res && res.files) || [];
+      var uploader = spotifyUploader(base, auth);
+      var howTo = el('p', { class: 'ck-msg' }, [
+        'Spotify has no API, so numbers here come from CSVs you export: in ',
+        link('https://creators.spotify.com', 'Spotify for Creators'),
+        ', open Analytics, pick a date range, choose Export (CSV), then upload the file here. Uploading a file with the same name replaces it.',
+      ]);
+      if (!files.length) {
+        return { status: 'off', statusText: 'No data yet', message: null, embed: el('div', null, [howTo, uploader, el('div', { class: 'ck-embed' }, embed)]) };
+      }
+
+      // Re-exports of the same report (same columns, new date range) replace the older one.
+      var seen = {};
+      files.forEach(function (f) {
+        var sig = ((f.csv || '').replace(/^\uFEFF/, '').split(/\r?\n/)[0] || '').trim().toLowerCase();
+        f.shadowed = !!seen[sig];
+        seen[sig] = true;
+      });
+      var parsed = files.filter(function (f) { return !f.shadowed; }).map(function (f) { return analyzeCsv(f); });
+      var tiles = [];
+      parsed.forEach(function (p) { tiles = tiles.concat(p.tiles); });
+      var withPlays = parsed.filter(function (p) { return p.playsTotal != null; });
+      var plays = withPlays.filter(function (p) { return p.series; })[0] || withPlays[0];
+      if (plays) setOverview('sp-plays', num(plays.playsTotal), plays.range);
+
+      var newest = files[0].uploadedAt;
+      var details = [];
+      parsed.forEach(function (p) { details = details.concat(p.details); });
+      details.push(el('h3', { class: 'ck-section-title', text: 'Uploaded files' }));
+      details.push(el('ul', { class: 'ck-quotes' }, files.map(function (f) {
+        var remove = el('button', { type: 'button', class: 'ck-btn ck-btn-quiet', text: 'Remove' });
+        remove.addEventListener('click', function () {
+          remove.disabled = true;
+          fetch(base + '?name=' + encodeURIComponent(f.name), { method: 'DELETE', headers: auth })
+            .then(reloadSpotify, reloadSpotify);
+        });
+        return el('li', { class: 'ck-file' }, [
+          el('span', { text: f.name + ' · uploaded ' + (f.uploadedAt ? daysAgo(f.uploadedAt) : '—') + (f.shadowed ? ' · older copy, not shown' : '') }), remove,
+        ]);
+      })));
+      details.push(uploader);
+
+      return {
+        status: 'ok', statusText: 'From upload, ' + (newest ? daysAgo(newest) : '—'),
+        tiles: tiles.slice(0, 10),
+        message: 'From your Spotify for Creators exports (' + files.length + ' file' + (files.length === 1 ? '' : 's') + '). Upload fresh exports to update.',
+        details: details,
+        embed: embed,
+      };
+    });
+  }
+
+  function reloadSpotify() {
+    var p = PLATFORMS.filter(function (x) { return x.id === 'spotify'; })[0];
+    return p.load().catch(function (err) {
+      return { status: 'warn', statusText: 'Error', message: "Couldn't load Spotify: " + (err && err.message || err) };
+    }).then(function (result) { renderCard(p, result); });
+  }
+
+  function spotifyUploader(base, auth) {
+    var input = el('input', { type: 'file', accept: '.csv,text/csv', multiple: true, class: 'visually-hidden', id: 'ck-sp-file' });
+    var label = el('label', { for: 'ck-sp-file', class: 'ck-btn', text: 'Upload CSV' });
+    var status = el('span', { class: 'ck-updated' });
+    input.addEventListener('change', function () {
+      var files = [].slice.call(input.files || []);
+      if (!files.length) return;
+      status.textContent = 'Uploading…';
+      Promise.all(files.map(function (file) {
+        return file.text().then(function (text) {
+          var name = file.name.replace(/[^\w .()-]/g, '_').slice(0, 120);
+          return fetch(base + '?name=' + encodeURIComponent(name), {
+            method: 'POST', body: text, headers: Object.assign({ 'Content-Type': 'text/csv' }, auth),
+          }).then(function (res) {
+            if (!res.ok) return res.json().catch(function () { return {}; }).then(function (b) {
+              throw new Error(name + ': ' + ((b.error && b.error.message) || 'HTTP ' + res.status));
+            });
+          });
+        });
+      })).then(reloadSpotify, function (err) { status.textContent = err.message; });
+    });
+    return el('div', { class: 'ck-upload' }, [input, label, status]);
+  }
+
+  // Minimal RFC 4180 CSV parser (quotes, escaped quotes, CRLF).
+  function parseCsv(text) {
+    var rows = [], row = [], field = '', q = false;
+    text = text.replace(/^﻿/, '');
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (q) {
+        if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+        else if (c === '"') q = false;
+        else field += c;
+      } else if (c === '"') q = true;
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(field); field = '';
+        if (row.some(function (v) { return v.trim() !== ''; })) rows.push(row);
+        row = [];
+      } else field += c;
+    }
+    row.push(field);
+    if (row.some(function (v) { return v.trim() !== ''; })) rows.push(row);
+    return rows;
+  }
+
+  function toNumber(v) {
+    if (v == null) return null;
+    var t = String(v).trim().replace(/[,\s%]/g, '');
+    if (!t || isNaN(+t)) return null;
+    return +t;
+  }
+
+  function toDate(v) {
+    var t = String(v || '').trim();
+    if (!/\d/.test(t) || /^\d+(\.\d+)?$/.test(t)) return null;
+    var d = new Date(t);
+    return isNaN(d) ? null : d;
+  }
+
+  function analyzeCsv(file) {
+    var rows = parseCsv(file.csv || '');
+    var header = (rows.shift() || []).map(function (h) { return h.trim(); });
+    var share = function (col, test) {
+      var vals = rows.map(function (r) { return r[col]; }).filter(function (v) { return v != null && String(v).trim() !== ''; });
+      return vals.length ? vals.filter(test).length / vals.length : 0;
+    };
+    var cols = header.map(function (h, i) {
+      return {
+        name: h || 'Column ' + (i + 1), i: i,
+        numeric: share(i, function (v) { return toNumber(v) != null; }) > 0.8,
+        date: /date|day|week|month|time/i.test(h) || share(i, function (v) { return toDate(v) != null; }) > 0.8,
+      };
+    });
+    // A named episode/title column means a per-episode export, even if it also has a release date.
+    var titleCol = cols.filter(function (c) { return !c.numeric && /episode|title|name/i.test(c.name) && !/date/i.test(c.name); })[0];
+    var dateCol = titleCol ? null : cols.filter(function (c) { return c.date && !c.numeric; })[0];
+    if (!titleCol && !dateCol) titleCol = cols.filter(function (c) { return !c.numeric; })[0];
+    var numCols = cols.filter(function (c) { return c.numeric && c !== dateCol; });
+    var label = file.name.replace(/\.csv$/i, '').replace(/^TheCuleKids_/i, '').replace(/_/g, ' ');
+    var out = { tiles: [], details: [], playsTotal: null, range: null };
+    if (!numCols.length) {
+      out.details.push(el('p', { class: 'ck-msg', text: file.name + ': no numeric columns found.' }));
+      return out;
+    }
+    var cumulative = function (c) { return /follower|subscriber|total|cumulative|all.?time/i.test(c.name); };
+    var playsCol = numCols.filter(function (c) { return /play|stream|start|listen|download/i.test(c.name); })[0];
+
+    if (dateCol) {
+      var series = rows.map(function (r) { return { d: toDate(r[dateCol.i]), r: r }; })
+        .filter(function (x) { return x.d; })
+        .sort(function (a, b) { return a.d - b.d; });
+      if (!series.length) return out;
+      var range = date(series[0].d) + ' – ' + date(series[series.length - 1].d);
+      out.range = range;
+      out.series = true;
+      numCols.slice(0, 6).forEach(function (c) {
+        var vals = series.map(function (x) { return toNumber(x.r[c.i]) || 0; });
+        var total = vals.reduce(function (a, v) { return a + v; }, 0);
+        if (cumulative(c)) {
+          out.tiles.push(tile(c.name, num(vals[vals.length - 1]), 'as of ' + date(series[series.length - 1].d)));
+        } else if (/audience|listener|unique/i.test(c.name)) {
+          // Daily unique listeners can't be summed (the same person counts every day).
+          out.tiles.push(tile(c.name + ', avg / day', num(Math.round(total / vals.length)), range));
+        } else {
+          out.tiles.push(tile(c.name, num(total), range));
+        }
+      });
+      if (playsCol && !cumulative(playsCol)) {
+        out.playsTotal = series.reduce(function (a, x) { return a + (toNumber(x.r[playsCol.i]) || 0); }, 0);
+      }
+      var chartCol = playsCol || numCols[0];
+      var recent = series.slice(-60);
+      out.details.push(el('h3', { class: 'ck-section-title', text: chartCol.name + ' by ' + dateCol.name.toLowerCase() + ' (' + label + ')' }));
+      out.details.push(barChart(recent.map(function (x) {
+        return { label: date(x.d), value: toNumber(x.r[chartCol.i]) || 0 };
+      }), chartCol.name.toLowerCase(), chartCol.name + ' over time'));
+      return out;
+    }
+
+    // Per-episode (or other per-item) export.
+    var sortCol = playsCol || numCols[0];
+    var items = rows.slice().sort(function (a, b) { return (toNumber(b[sortCol.i]) || 0) - (toNumber(a[sortCol.i]) || 0); });
+    out.tiles.push(tile('Episodes', num(rows.length), 'all episodes in export'));
+    numCols.slice(0, 2).forEach(function (c) {
+      out.tiles.push(tile(c.name + (cumulative(c) ? '' : ', all episodes'),
+        num(rows.reduce(function (a, r) { return a + (toNumber(r[c.i]) || 0); }, 0)), 'all episodes in export'));
+    });
+    if (playsCol) {
+      out.playsTotal = rows.reduce(function (a, r) { return a + (toNumber(r[playsCol.i]) || 0); }, 0);
+      out.range = 'all episodes, ' + label;
+      out.tiles.push(tile(playsCol.name + ', avg / episode', num(rows.length ? Math.round(out.playsTotal / rows.length) : null), 'all episodes in export'));
+    }
+    var pubCol = cols.filter(function (c) { return c !== titleCol && c.date && !c.numeric; })[0];
+    var tableCols = [titleCol || cols[0]].concat(pubCol ? [pubCol] : [], numCols.slice(0, 4));
+    out.details.push(el('h3', { class: 'ck-section-title', text: 'Top episodes by ' + sortCol.name.toLowerCase() + ' (' + label + ')' }));
+    out.details.push(table(tableCols.map(function (c) {
+      return { label: c.name, num: c.numeric, get: function (r) {
+        if (c.numeric) return num(toNumber(r[c.i]));
+        if (c === pubCol) { var d = toDate(r[c.i]); return d ? date(d) : (r[c.i] || '—'); }
+        return (r[c.i] || '').trim() || '—';
+      } };
+    }), items.slice(0, 15)));
+    return out;
   }
 
   function loadTikTok() {
