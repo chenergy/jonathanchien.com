@@ -30,6 +30,8 @@
     { key: 'yt-views',    label: 'YouTube lifetime views' },
     { key: 'yt-30d',      label: 'YouTube views, last 30 days of uploads' },
     { key: 'yt-engage',   label: 'YouTube engagement rate' },
+    { key: 'ig-followers', label: 'Instagram followers' },
+    { key: 'ig-engage',   label: 'Instagram engagement per post' },
     { key: 'ap-episodes', label: 'Podcast episodes' },
     { key: 'ap-latest',   label: 'Latest episode' },
     { key: 'ap-rating',   label: 'Apple rating (recent reviews)' },
@@ -145,7 +147,8 @@
 
   // Single-series bars. Hover shows the exact value; the table beside it
   // carries the same numbers for anyone who can't use the chart.
-  function barChart(items) {
+  function barChart(items, unit, ariaLabel) {
+    unit = unit || 'views';
     var wrap = el('div', { class: 'ck-chart' });
     var tip = el('div', { class: 'ck-tip', hidden: true });
     wrap.appendChild(tip);
@@ -162,7 +165,7 @@
       var svg = document.createElementNS(ns, 'svg');
       svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
       svg.setAttribute('role', 'img');
-      svg.setAttribute('aria-label', 'Views per upload, oldest to newest');
+      svg.setAttribute('aria-label', ariaLabel || 'Views per upload, oldest to newest');
 
       [0, 0.5, 1].forEach(function (f) {
         var y = padT + plotH - f * plotH;
@@ -194,11 +197,11 @@
         hit.setAttribute('x', padL + i * slot); hit.setAttribute('width', slot);
         hit.setAttribute('y', padT); hit.setAttribute('height', plotH);
         var title = document.createElementNS(ns, 'title');
-        title.textContent = item.label + ': ' + nfFull.format(item.value) + ' views';
+        title.textContent = item.label + ': ' + nfFull.format(item.value) + ' ' + unit;
         hit.appendChild(title);
         hit.addEventListener('mouseenter', function () {
           bar.classList.add('is-hover');
-          tip.replaceChildren(el('strong', { text: nfFull.format(item.value) + ' views' }), document.createTextNode(item.label));
+          tip.replaceChildren(el('strong', { text: nfFull.format(item.value) + ' ' + unit }), document.createTextNode(item.label));
           tip.hidden = false;
           var left = Math.min(Math.max(x + bw / 2 - 90, 0), W - 180);
           tip.style.left = left + 'px';
@@ -451,12 +454,145 @@
     });
   }
 
+  // Instagram API with Unified login (graph.facebook.com). The token comes from
+  // the vault. Counts need instagram_basic; reach/views/saves/shares need
+  // instagram_manage_insights and are skipped quietly if it's missing.
   function loadInstagram() {
-    return Promise.resolve({
-      status: 'off', statusText: 'Not connected',
-      message: 'Instagram has no keyless data. Followers, reach and comments need the Instagram API, which requires a Business or Creator account, ' +
-        'a Meta developer app, and an access token.',
+    var token = secrets && secrets.instagramToken;
+    if (!token) {
+      return Promise.resolve({
+        status: 'off', statusText: 'Not connected',
+        message: 'Instagram needs an access token from a Meta app (Instagram API with Unified login).',
+      });
+    }
+    var api = 'https://graph.facebook.com/v26.0/';
+    var q = function (path, params) {
+      params = params || {};
+      params.access_token = token;
+      return fetchJson(api + path + '?' + new URLSearchParams(params));
+    };
+
+    var igId = ACCOUNTS.instagram.userId
+      ? Promise.resolve(ACCOUNTS.instagram.userId)
+      : q('me/assigned_instagram_accounts', { fields: 'id,username' })
+          .then(function (r) { return pickAccount(r && r.data); })
+          .catch(function () {
+            // Fallback for tokens tied to a Facebook Page instead of a system user.
+            return q('me/accounts', { fields: 'instagram_business_account{id,username}' }).then(function (r) {
+              return pickAccount((r.data || []).map(function (p) { return p.instagram_business_account; }).filter(Boolean));
+            });
+          });
+
+    function pickAccount(list) {
+      list = list || [];
+      var match = list.filter(function (a) { return a.username && a.username.toLowerCase() === ACCOUNTS.instagram.handle; })[0];
+      var acct = match || list[0];
+      if (!acct) throw new Error('No Instagram account is shared with this token');
+      return acct.id;
+    }
+
+    return igId.then(function (id) {
+      var since = Math.floor((Date.now() - 28 * 86400000) / 1000), until = Math.floor(Date.now() / 1000);
+      var totals = function (metric) {
+        return q(id + '/insights', { metric: metric, period: 'day', metric_type: 'total_value', since: since, until: until })
+          .then(function (r) {
+            var out = {};
+            (r.data || []).forEach(function (m) { out[m.name] = m.total_value ? m.total_value.value : null; });
+            return out;
+          })
+          .catch(function () { return null; });
+      };
+      return Promise.all([
+        q(id, { fields: 'username,name,followers_count,follows_count,media_count' }),
+        q(id + '/media', { fields: 'id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count', limit: 50 }),
+        totals('reach,views,accounts_engaged,total_interactions'),
+        totals('profile_views'),
+        q(id + '/insights', { metric: 'follower_count', period: 'day', since: since, until: until })
+          .then(function (r) {
+            var vals = (r.data && r.data[0] && r.data[0].values) || [];
+            return vals.reduce(function (a, v) { return a + (v.value || 0); }, 0);
+          })
+          .catch(function () { return null; }),
+      ]);
+    }).then(function (r) {
+      var user = r[0];
+      var posts = ((r[1] && r[1].data) || []).map(function (m) {
+        return {
+          id: m.id, url: m.permalink, when: m.timestamp,
+          kind: m.media_product_type === 'REELS' ? 'Reel' : m.media_type === 'CAROUSEL_ALBUM' ? 'Carousel' : m.media_type === 'VIDEO' ? 'Video' : 'Photo',
+          caption: (m.caption || '').split('\n')[0].slice(0, 90) || '(no caption)',
+          likes: m.like_count || 0, comments: m.comments_count || 0,
+        };
+      });
+      // Per-post reach/views/saves/shares for the most recent posts (insights permission only).
+      var recent = posts.slice(0, 12);
+      return Promise.all(recent.map(function (p) {
+        return q(p.id + '/insights', { metric: 'reach,views,saved,shares' })
+          .then(function (res) {
+            (res.data || []).forEach(function (m) { p[m.name] = m.values && m.values[0] ? m.values[0].value : null; });
+            return true;
+          })
+          .catch(function () { return false; });
+      })).then(function (ok) {
+        return renderInstagram(user, posts, r[2], r[3], r[4], ok.some(Boolean));
+      });
     });
+  }
+
+  function renderInstagram(user, posts, acct, profile, newFollowers, hasPostInsights) {
+    var sum = function (arr, k) { return arr.reduce(function (a, v) { return a + (v[k] || 0); }, 0); };
+    var n = posts.length;
+    var followers = user.followers_count;
+    var avgEng = n ? (sum(posts, 'likes') + sum(posts, 'comments')) / n : null;
+    var perFollower = followers && avgEng != null ? avgEng / followers : null;
+    var last30 = posts.filter(function (p) { return Date.now() - new Date(p.when) < 30 * 86400000; }).length;
+    var hasInsights = !!(acct || profile || hasPostInsights);
+
+    setOverview('ig-followers', num(followers), newFollowers != null ? (newFollowers >= 0 ? '+' : '') + num(newFollowers) + ' in 28 days' : null);
+    setOverview('ig-engage', avgEng == null ? '—' : num(Math.round(avgEng)), perFollower != null ? pct(perFollower) + ' of followers' : 'likes + comments');
+
+    var tiles = [
+      tile('Followers', num(followers), newFollowers != null ? (newFollowers >= 0 ? '+' : '') + num(newFollowers) + ' in 28 days' : null),
+      tile('Posts', num(user.media_count), last30 + ' in last 30 days'),
+      tile('Avg likes / post', num(n ? Math.round(sum(posts, 'likes') / n) : null), 'last ' + n + ' posts'),
+      tile('Avg comments / post', num(n ? Math.round(sum(posts, 'comments') / n) : null), 'last ' + n + ' posts'),
+      tile('Engagement rate', pct(perFollower), 'per post, ÷ followers'),
+    ];
+    if (acct) {
+      tiles.push(tile('Accounts reached', num(acct.reach), 'last 28 days'));
+      tiles.push(tile('Views', num(acct.views), 'last 28 days'));
+      tiles.push(tile('Accounts engaged', num(acct.accounts_engaged), 'last 28 days'));
+    }
+    if (profile && profile.profile_views != null) tiles.push(tile('Profile visits', num(profile.profile_views), 'last 28 days'));
+
+    var cols = [
+      { label: 'Post', get: function (p) { return p.url ? link(p.url, p.caption) : p.caption; } },
+      { label: 'Type', get: function (p) { return p.kind; } },
+      { label: 'Posted', get: function (p) { return date(p.when); } },
+      { label: 'Likes', num: true, get: function (p) { return nfFull.format(p.likes); } },
+      { label: 'Comments', num: true, get: function (p) { return nfFull.format(p.comments); } },
+    ];
+    if (hasPostInsights) {
+      ['views', 'reach', 'saved', 'shares'].forEach(function (k) {
+        cols.push({ label: k === 'saved' ? 'Saves' : k[0].toUpperCase() + k.slice(1), num: true,
+          get: function (p) { return p[k] == null ? '—' : nfFull.format(p[k]); } });
+      });
+    }
+    var chartItems = posts.slice(0, 16).reverse().map(function (p) { return { label: p.caption, value: p.likes + p.comments }; });
+    var top = posts.slice().sort(function (a, b) { return (b.likes + b.comments) - (a.likes + a.comments); }).slice(0, 10);
+
+    return {
+      status: 'ok', statusText: 'Live', tiles: tiles,
+      message: hasInsights ? null : 'Reach, views, saves and shares need the instagram_manage_insights permission on the token.',
+      details: [
+        el('h3', { class: 'ck-section-title', text: 'Likes + comments per post (last ' + chartItems.length + ', oldest → newest)' }),
+        chartItems.length ? barChart(chartItems, 'likes + comments', 'Likes plus comments per post, oldest to newest') : el('p', { class: 'ck-msg', text: 'No posts yet.' }),
+        el('h3', { class: 'ck-section-title', text: 'Top posts (of the last ' + n + ')' }),
+        table(cols, top),
+        el('h3', { class: 'ck-section-title', text: 'Recent posts' + (hasPostInsights ? ' (views, reach, saves and shares for the latest 12)' : '') }),
+        table(cols, posts.slice(0, 12)),
+      ],
+    };
   }
 
   /* ------------------------------------------------------------ render */

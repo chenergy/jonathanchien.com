@@ -154,11 +154,12 @@ sitemap and marked `noindex`.
 - Account links live at the top of `assets/js/theculekids.js` (`ACCOUNTS`).
 
 **Password and API keys.** The password decrypts `assets/js/theculekids-vault.js`,
-which holds any API keys. To change the password or add a YouTube key:
+which holds the API keys (`youtubeApiKey`, `instagramToken`). To change the password or keys:
 
 ```bash
-node tools/theculekids-lock.js "<new password>" "<youtube api key>"
-# keep the current key, change only the password:
+# add or replace keys (existing keys are kept):
+node tools/theculekids-lock.js "<password>" youtubeApiKey=AIza... instagramToken=EAA...
+# change only the password:
 OLD_PASSWORD="<old password>" node tools/theculekids-lock.js "<new password>"
 ```
 
@@ -174,4 +175,4 @@ and to the YouTube Data API v3 only.
 | Apple Podcasts | Episode count, cadence, lengths, written reviews and ratings |
 | Spotify | Embedded player only; no public stats API |
 | TikTok | Official profile embed (followers, likes); data API needs an approved app |
-| Instagram | Nothing keyless; needs the Instagram API with a Business/Creator account |
+| Instagram | Followers, per-post likes/comments; reach, views, saves, shares with `instagram_manage_insights` (Instagram API with Unified login token) |
