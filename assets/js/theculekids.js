@@ -80,10 +80,10 @@
     return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0);
   }
 
-  function fetchJson(url, timeoutMs) {
+  function fetchJson(url, timeoutMs, headers) {
     var ctrl = new AbortController();
     var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || 15000);
-    return fetch(url, { signal: ctrl.signal })
+    return fetch(url, { signal: ctrl.signal, headers: headers || {} })
       .then(function (res) {
         return res.json().catch(function () { return null; }).then(function (body) {
           if (!res.ok) {
@@ -458,19 +458,30 @@
   // the vault. Counts need instagram_basic; reach/views/saves/shares need
   // instagram_manage_insights and are skipped quietly if it's missing.
   function loadInstagram() {
+    // Preferred: through the Cloudflare Worker (worker/culekids-worker.js), which
+    // holds the token and isn't caught by ad blockers. Fallback: token in the vault.
+    var worker = secrets && secrets.workerUrl && secrets.workerToken;
     var token = secrets && secrets.instagramToken;
-    if (!token) {
+    if (!worker && !token) {
       return Promise.resolve({
         status: 'off', statusText: 'Not connected',
         message: 'Instagram needs an access token from a Meta app (Instagram API with Unified login).',
       });
     }
-    var api = 'https://graph.facebook.com/v26.0/';
-    var q = function (path, params) {
-      params = params || {};
-      params.access_token = token;
-      return fetchJson(api + path + '?' + new URLSearchParams(params));
-    };
+    var q = worker
+      ? function (path, params) {
+          return fetchJson(secrets.workerUrl.replace(/\/$/, '') + '/instagram/' + path + '?' + new URLSearchParams(params || {}),
+            20000, { Authorization: 'Bearer ' + secrets.workerToken });
+        }
+      : function (path, params) {
+          params = params || {};
+          params.access_token = token;
+          return fetchJson('https://graph.facebook.com/v26.0/' + path + '?' + new URLSearchParams(params))
+            .catch(function (err) {
+              if (err && err.name === 'TypeError') throw new Error('Blocked by the browser (often an ad blocker on facebook.com)');
+              throw err;
+            });
+        };
 
     var igId = ACCOUNTS.instagram.userId
       ? Promise.resolve(ACCOUNTS.instagram.userId)
