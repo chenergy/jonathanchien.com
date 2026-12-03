@@ -3,14 +3,23 @@
  *
  * Keeps platform tokens out of the browser and lets the dashboard reach APIs
  * that ad blockers or CORS would otherwise stop. It stores no analytics: every
- * request is passed straight through to the platform.
+ * request is passed straight through to the platform. The only thing it keeps
+ * is TikTok's login (in KV), because TikTok tokens expire daily.
  *
  * Secrets (Worker → Settings → Variables and secrets, type "Secret"):
- *   WORKER_TOKEN  shared with the dashboard vault; requests without it are refused
- *   IG_TOKEN      Instagram API (Unified login) access token
+ *   WORKER_TOKEN          shared with the dashboard vault; requests without it are refused
+ *   IG_TOKEN              Instagram API (Unified login) access token
+ *   TIKTOK_CLIENT_SECRET  TikTok app client secret
+ * Variables (type "Text"):
+ *   TIKTOK_CLIENT_KEY     TikTok app client key
+ * Bindings:
+ *   TOKENS                a KV namespace (stores the TikTok login)
  *
  * Routes:
  *   GET /instagram/<graph path>?<params>  →  graph.facebook.com/v26.0/<graph path>
+ *   GET /tiktok/login?key=<WORKER_TOKEN>  →  starts the one-time TikTok login
+ *   GET /tiktok/callback                  ←  TikTok redirects here after login
+ *   GET /tiktok/summary                   →  profile stats + recent videos
  */
 
 const ALLOWED_ORIGINS = [
@@ -30,8 +39,13 @@ const INSTAGRAM_PATHS = [
   /^\d+\/insights$/,
 ];
 
+const TIKTOK_API = 'https://open.tiktokapis.com/v2/';
+const TIKTOK_SCOPES = 'user.info.basic,user.info.stats,video.list';
+const TIKTOK_KV_KEY = 'tiktok-login';
+
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
     const origin = request.headers.get('Origin') || '';
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
@@ -47,12 +61,14 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (request.method !== 'GET') return reply(405, { error: { message: 'Method not allowed' } });
 
+    // Browser-navigation routes for the one-time TikTok login (no Authorization header possible).
+    if (url.pathname === '/tiktok/login') return tiktokLogin(url, env);
+    if (url.pathname === '/tiktok/callback') return tiktokCallback(url, env);
+
     const auth = request.headers.get('Authorization') || '';
     if (!env.WORKER_TOKEN || !safeEqual(auth, 'Bearer ' + env.WORKER_TOKEN)) {
       return reply(401, { error: { message: 'Not authorized' } });
     }
-
-    const url = new URL(request.url);
 
     if (url.pathname.startsWith('/instagram/')) {
       if (!env.IG_TOKEN) return reply(500, { error: { message: 'IG_TOKEN secret is not set on the Worker' } });
@@ -69,9 +85,150 @@ export default {
       });
     }
 
+    if (url.pathname === '/tiktok/summary') {
+      try {
+        return reply(200, await tiktokSummary(env));
+      } catch (err) {
+        return reply(err.status || 502, { error: { message: err.message, code: err.code } });
+      }
+    }
+
     return reply(404, { error: { message: 'Not found' } });
   },
 };
+
+/* ---------------------------------------------------------------- TikTok */
+
+function setupError(env) {
+  if (!env.TOKENS) return 'The TOKENS KV namespace is not bound to the Worker';
+  if (!env.TIKTOK_CLIENT_KEY) return 'TIKTOK_CLIENT_KEY is not set on the Worker';
+  if (!env.TIKTOK_CLIENT_SECRET) return 'TIKTOK_CLIENT_SECRET is not set on the Worker';
+  return null;
+}
+
+function page(title, text, status) {
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return new Response(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<title>${esc(title)}</title><body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem">` +
+    `<h1 style="font-size:1.4rem">${esc(title)}</h1><p>${esc(text)}</p>` +
+    `<p><a href="https://jonathanchien.com/theculekids">Back to the dashboard</a></p>`,
+    { status: status || 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+
+async function tiktokLogin(url, env) {
+  const problem = setupError(env);
+  if (problem) return page('TikTok is not set up yet', problem, 500);
+  if (!env.WORKER_TOKEN || !safeEqual(url.searchParams.get('key') || '', env.WORKER_TOKEN)) {
+    return page('Not authorized', 'Open this link from the unlocked dashboard.', 401);
+  }
+  const state = crypto.randomUUID();
+  await env.TOKENS.put('tiktok-state:' + state, '1', { expirationTtl: 600 });
+  const auth = new URL('https://www.tiktok.com/v2/auth/authorize/');
+  auth.search = new URLSearchParams({
+    client_key: env.TIKTOK_CLIENT_KEY,
+    scope: TIKTOK_SCOPES,
+    response_type: 'code',
+    redirect_uri: url.origin + '/tiktok/callback',
+    state,
+  }).toString();
+  return Response.redirect(auth.toString(), 302);
+}
+
+async function tiktokCallback(url, env) {
+  const problem = setupError(env);
+  if (problem) return page('TikTok is not set up yet', problem, 500);
+  if (url.searchParams.get('error')) {
+    return page('TikTok login was cancelled', url.searchParams.get('error_description') || url.searchParams.get('error'), 400);
+  }
+  const state = url.searchParams.get('state') || '';
+  if (!state || !(await env.TOKENS.get('tiktok-state:' + state))) {
+    return page('Login link expired', 'Start again from the dashboard.', 400);
+  }
+  await env.TOKENS.delete('tiktok-state:' + state);
+
+  try {
+    await tiktokToken(env, {
+      grant_type: 'authorization_code',
+      code: url.searchParams.get('code') || '',
+      redirect_uri: url.origin + '/tiktok/callback',
+    });
+  } catch (err) {
+    return page('TikTok login failed', err.message, 502);
+  }
+  return page('TikTok connected', 'The dashboard can now show TikTok stats. You can close this tab.');
+}
+
+// Exchanges a code or refresh token and saves the result to KV.
+async function tiktokToken(env, params) {
+  const res = await fetch(TIKTOK_API + 'oauth/token/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_key: env.TIKTOK_CLIENT_KEY,
+      client_secret: env.TIKTOK_CLIENT_SECRET,
+      ...params,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) {
+    throw new Error(data.error_description || data.error || ('TikTok token request failed (HTTP ' + res.status + ')'));
+  }
+  const login = {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires_at: Date.now() + (data.expires_in || 86400) * 1000,
+    refresh_expires_at: Date.now() + (data.refresh_expires_in || 31536000) * 1000,
+    scope: data.scope,
+  };
+  await env.TOKENS.put(TIKTOK_KV_KEY, JSON.stringify(login));
+  return login;
+}
+
+async function tiktokAccessToken(env) {
+  const problem = setupError(env);
+  if (problem) throw Object.assign(new Error(problem), { status: 500 });
+  const login = JSON.parse((await env.TOKENS.get(TIKTOK_KV_KEY)) || 'null');
+  if (!login) throw Object.assign(new Error('TikTok is not connected yet'), { status: 409, code: 'not_connected' });
+  if (Date.now() < login.expires_at - 5 * 60 * 1000) return login.access_token;
+  if (Date.now() > login.refresh_expires_at) {
+    throw Object.assign(new Error('TikTok login expired; connect again'), { status: 409, code: 'not_connected' });
+  }
+  const fresh = await tiktokToken(env, { grant_type: 'refresh_token', refresh_token: login.refresh_token });
+  return fresh.access_token;
+}
+
+async function tiktokSummary(env) {
+  const token = await tiktokAccessToken(env);
+  const call = async (path, init) => {
+    const res = await fetch(TIKTOK_API + path, {
+      ...init,
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', ...(init && init.headers) },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || (data.error && data.error.code && data.error.code !== 'ok')) {
+      throw Object.assign(new Error((data.error && data.error.message) || ('TikTok API error (HTTP ' + res.status + ')')), { status: 502 });
+    }
+    return data.data || {};
+  };
+
+  const userFields = 'open_id,display_name,avatar_url,follower_count,following_count,likes_count,video_count';
+  const user = (await call('user/info/?fields=' + userFields)).user || {};
+
+  const videoFields = 'id,title,video_description,create_time,share_url,duration,view_count,like_count,comment_count,share_count';
+  const videos = [];
+  let cursor;
+  for (let i = 0; i < 3; i++) {
+    const page = await call('video/list/?fields=' + videoFields, {
+      method: 'POST',
+      body: JSON.stringify(cursor ? { max_count: 20, cursor } : { max_count: 20 }),
+    });
+    videos.push(...(page.videos || []));
+    if (!page.has_more) break;
+    cursor = page.cursor;
+  }
+  return { user, videos };
+}
 
 function safeEqual(a, b) {
   if (a.length !== b.length) return false;

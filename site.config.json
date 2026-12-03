@@ -30,6 +30,8 @@
     "about":    { "title": "About",           "description": "Background, how I work, and how to reach me." },
     "vj-simulator": { "title": "VJ Simulator", "description": "A VR rhythm game where you control the entire DJ set. Project notes and devlog." },
     "theculekids": { "title": "The Cule Kids", "description": "Podcast dashboard.", "noindex": true },
+    "theculekids-privacy": { "title": "The Cule Kids dashboard privacy policy", "description": "Privacy policy for The Cule Kids dashboard.", "noindex": true },
+    "theculekids-terms": { "title": "The Cule Kids dashboard terms", "description": "Terms of service for The Cule Kids dashboard.", "noindex": true },
     "404":      { "title": "Not found",       "description": "That page does not exist.", "noindex": true }
   },
 
