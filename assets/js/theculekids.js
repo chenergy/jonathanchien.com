@@ -677,7 +677,11 @@
   }
 
   function init() {
-    try { secrets = JSON.parse(sessionStorage.getItem(SESSION_KEY)); } catch (e) { secrets = null; }
+    // Reuse this tab's unlock only if the vault hasn't changed since (new keys need a fresh unlock).
+    try {
+      var saved = JSON.parse(sessionStorage.getItem(SESSION_KEY));
+      secrets = saved && window.CULE_VAULT && saved.vault === window.CULE_VAULT.data ? saved.secrets : null;
+    } catch (e) { secrets = null; }
     if (secrets) return showDashboard();
 
     var form = document.getElementById('ck-gate-form');
@@ -691,7 +695,7 @@
       unlock(input.value).then(function (data) {
         secrets = data;
         // Kept only for this browser tab, so a reload doesn't re-ask.
-        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(data)); } catch (err) {}
+        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ vault: window.CULE_VAULT.data, secrets: data })); } catch (err) {}
         input.value = '';
         showDashboard();
       }, function (err) {
