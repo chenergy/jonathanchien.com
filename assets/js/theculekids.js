@@ -8,12 +8,18 @@
 (function () {
   'use strict';
 
+  // `studio` is each platform's own creator dashboard, linked from the card header.
   var ACCOUNTS = {
-    youtube:   { handle: 'theculekids', url: 'https://www.youtube.com/@theculekids' },
-    spotify:   { showId: '7I1qyze24fBhYNquCmvDbt', url: 'https://open.spotify.com/show/7I1qyze24fBhYNquCmvDbt' },
-    apple:     { id: '1896851092', country: 'us', url: 'https://podcasts.apple.com/us/podcast/the-cule-kids/id1896851092' },
-    tiktok:    { handle: 'theculekids', url: 'https://www.tiktok.com/@theculekids' },
-    instagram: { handle: 'theculekids', url: 'https://www.instagram.com/theculekids/' },
+    youtube:   { handle: 'theculekids', url: 'https://www.youtube.com/@theculekids',
+                 studio: { label: 'YouTube Studio', url: 'https://studio.youtube.com/channel/UCUN7jzx84uSVdWouKNmOx5A/analytics' } },
+    spotify:   { showId: '7I1qyze24fBhYNquCmvDbt', url: 'https://open.spotify.com/show/7I1qyze24fBhYNquCmvDbt',
+                 studio: { label: 'Spotify for Creators', url: 'https://creators.spotify.com/' } },
+    apple:     { id: '1896851092', country: 'us', url: 'https://podcasts.apple.com/us/podcast/the-cule-kids/id1896851092',
+                 studio: { label: 'Apple Podcasts Connect', url: 'https://podcastsconnect.apple.com/' } },
+    tiktok:    { handle: 'theculekids', url: 'https://www.tiktok.com/@theculekids',
+                 studio: { label: 'TikTok Studio', url: 'https://www.tiktok.com/tiktokstudio/analytics' } },
+    instagram: { handle: 'theculekids', url: 'https://www.instagram.com/theculekids/',
+                 studio: { label: 'Meta Business Suite', url: 'https://business.facebook.com/latest/insights' } },
   };
 
   var PLATFORMS = [
@@ -424,15 +430,10 @@
    * them here; the Worker keeps them privately in KV. Columns are detected
    * from the file, so overview and per-episode exports both work. */
   function loadSpotify() {
-    var s = ACCOUNTS.spotify;
-    var embed = el('iframe', {
-      src: 'https://open.spotify.com/embed/show/' + s.showId, height: '152', loading: 'lazy',
-      allow: 'encrypted-media', title: 'The Cule Kids on Spotify',
-    });
     var worker = secrets && secrets.workerUrl && secrets.workerToken;
     if (!worker) {
       return Promise.resolve({
-        status: 'warn', statusText: 'Embed only', embed: embed,
+        status: 'off', statusText: 'Not connected',
         message: 'Spotify has no API. Connect the dashboard Worker to upload CSV exports from Spotify for Creators.',
       });
     }
@@ -448,7 +449,7 @@
         ', open Analytics, pick a date range, choose Export (CSV), then upload the file here. Uploading a file with the same name replaces it.',
       ]);
       if (!files.length) {
-        return { status: 'off', statusText: 'No data yet', message: null, embed: el('div', null, [howTo, uploader, el('div', { class: 'ck-embed' }, embed)]) };
+        return { status: 'off', statusText: 'No data yet', message: null, embed: el('div', null, [howTo, uploader]) };
       }
 
       // Re-exports of the same report (same columns, new date range) replace the older one.
@@ -487,7 +488,6 @@
         tiles: tiles.slice(0, 10),
         message: 'From your Spotify for Creators exports (' + files.length + ' file' + (files.length === 1 ? '' : 's') + '). Upload fresh exports to update.',
         details: details,
-        embed: embed,
       };
     });
   }
@@ -906,7 +906,13 @@
       return el('article', { class: 'ck-card', id: 'ck-' + p.id }, [
         el('div', { class: 'ck-card-head' }, [
           el('h3', { class: 'ck-card-title' }, link(ACCOUNTS[p.id].url, p.name)),
-          el('span', { class: 'ck-status', text: 'Loading…' }),
+          el('div', { class: 'ck-card-meta' }, [
+            ACCOUNTS[p.id].studio ? el('a', {
+              class: 'ck-studio', href: ACCOUNTS[p.id].studio.url, target: '_blank', rel: 'noopener noreferrer',
+              text: ACCOUNTS[p.id].studio.label + ' ↗',
+            }) : null,
+            el('span', { class: 'ck-status', text: 'Loading…' }),
+          ]),
         ]),
         el('div', { class: 'ck-card-body' }),
       ]);
