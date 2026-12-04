@@ -31,19 +31,22 @@
   ];
 
   // Headline tiles at the top. Platform loaders fill these in by key.
+  // Platform tag shown on overview tiles; colors live in theculekids.css.
+  var PLATFORM_NAMES = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok', spotify: 'Spotify', apple: 'Apple Podcasts' };
+
   var OVERVIEW = [
-    { key: 'yt-subs',     label: 'YouTube subscribers' },
-    { key: 'yt-views',    label: 'YouTube lifetime views' },
-    { key: 'yt-30d',      label: 'YouTube views, last 30 days of uploads' },
-    { key: 'yt-engage',   label: 'YouTube engagement rate' },
-    { key: 'ig-followers', label: 'Instagram followers' },
-    { key: 'ig-engage',   label: 'Instagram engagement per post' },
-    { key: 'tt-followers', label: 'TikTok followers' },
-    { key: 'tt-30d',      label: 'TikTok views, last 30 days of videos' },
-    { key: 'sp-plays',    label: 'Spotify plays (from upload)' },
-    { key: 'ap-episodes', label: 'Podcast episodes' },
-    { key: 'ap-latest',   label: 'Latest episode' },
-    { key: 'ap-rating',   label: 'Apple rating (recent reviews)' },
+    { key: 'yt-subs',      platform: 'youtube',   label: 'Subscribers' },
+    { key: 'yt-views',     platform: 'youtube',   label: 'Lifetime views' },
+    { key: 'yt-30d',       platform: 'youtube',   label: 'Views, last 30 days of uploads' },
+    { key: 'yt-engage',    platform: 'youtube',   label: 'Engagement rate' },
+    { key: 'ig-followers', platform: 'instagram', label: 'Followers' },
+    { key: 'ig-engage',    platform: 'instagram', label: 'Engagement per post' },
+    { key: 'tt-followers', platform: 'tiktok',    label: 'Followers' },
+    { key: 'tt-30d',       platform: 'tiktok',    label: 'Views, last 30 days of videos' },
+    { key: 'sp-plays',     platform: 'spotify',   label: 'Plays & downloads (from upload)' },
+    { key: 'ap-episodes',  platform: 'apple',     label: 'Episodes' },
+    { key: 'ap-latest',    platform: 'apple',     label: 'Latest episode' },
+    { key: 'ap-rating',    platform: 'apple',     label: 'Rating (recent reviews)' },
   ];
 
   var SESSION_KEY = 'ck-secrets';
@@ -120,9 +123,10 @@
     });
   }
 
-  function tile(label, value, foot) {
+  function tile(label, value, foot, platform) {
     var empty = value == null || value === '—';
-    return el('div', { class: 'ck-tile' }, [
+    return el('div', { class: 'ck-tile', 'data-platform': platform || null }, [
+      platform ? el('div', { class: 'ck-tag', text: PLATFORM_NAMES[platform] }) : null,
       el('div', { class: 'ck-tile-label', text: label }),
       el('div', { class: 'ck-tile-value' + (empty ? ' is-empty' : ''), text: empty ? '—' : String(value) }),
       foot ? el('div', { class: 'ck-tile-foot', text: foot }) : null,
@@ -149,7 +153,7 @@
     var slot = document.querySelector('[data-overview="' + key + '"]');
     if (!slot) return;
     var def = OVERVIEW.filter(function (o) { return o.key === key; })[0];
-    slot.replaceChildren(tile(def.label, value, foot));
+    slot.replaceChildren(tile(def.label, value, foot, def.platform));
   }
 
   /* ---------------------------------------------------------- bar chart */
@@ -898,12 +902,12 @@
   function renderShell() {
     var overview = document.getElementById('ck-overview');
     overview.replaceChildren.apply(overview, OVERVIEW.map(function (o) {
-      return el('div', { 'data-overview': o.key }, tile(o.label, '—'));
+      return el('div', { 'data-overview': o.key }, tile(o.label, '—', null, o.platform));
     }));
 
     var host = document.getElementById('ck-platforms');
     host.replaceChildren.apply(host, PLATFORMS.map(function (p) {
-      return el('article', { class: 'ck-card', id: 'ck-' + p.id }, [
+      return el('article', { class: 'ck-card', id: 'ck-' + p.id, 'data-platform': p.id }, [
         el('div', { class: 'ck-card-head' }, [
           el('h3', { class: 'ck-card-title' }, link(ACCOUNTS[p.id].url, p.name)),
           el('div', { class: 'ck-card-meta' }, [

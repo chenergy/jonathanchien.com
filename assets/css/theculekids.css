@@ -115,3 +115,23 @@
 .ck-card-meta { display: flex; gap: var(--space-s); align-items: baseline; flex-wrap: wrap; }
 .ck-studio { font-size: 0.74rem; color: var(--text-muted); text-decoration: none; }
 .ck-studio:hover { color: var(--accent); text-decoration: underline; }
+
+/* Platform colors: a stripe on each card and overview tile, plus a name tag
+   on overview tiles so identity never relies on color alone. */
+[data-platform="youtube"]   { --pc: light-dark(#d40000, #ff5c5c); }
+[data-platform="instagram"] { --pc: light-dark(#c1356b, #f06a9b); }
+[data-platform="tiktok"]    { --pc: light-dark(#0b8a92, #3fd6de); }
+[data-platform="spotify"]   { --pc: light-dark(#14883e, #3ddc77); }
+[data-platform="apple"]     { --pc: light-dark(#8a3fc4, #c08bf0); }
+.ck-card[data-platform] { border-left: 4px solid var(--pc); }
+.ck-tile[data-platform] { border-left: 3px solid var(--pc); }
+.ck-card-title a::before {
+  content: ""; display: inline-block; width: 0.6em; height: 0.6em; border-radius: 50%;
+  background: var(--pc); margin-right: 0.45em; vertical-align: 0.08em;
+}
+.ck-tag {
+  display: inline-flex; align-items: center; gap: 0.35em;
+  font-size: 0.68rem; font-weight: 600; letter-spacing: 0.02em; color: var(--text);
+  margin-bottom: 0.2rem;
+}
+.ck-tag::before { content: ""; width: 0.55em; height: 0.55em; border-radius: 50%; background: var(--pc); }
