@@ -214,11 +214,29 @@
 .ck-link:disabled { opacity: 0.4; cursor: default; }
 .ck-link[hidden] { display: none; }
 
-/* Spotify kit */
-.ck-kit { border: 1px solid var(--border); border-left: 4px solid light-dark(#14883e, #3ddc77); border-radius: var(--radius); padding: var(--space-m); }
-.ck-kit-steps { margin: 0 0 var(--space-m); padding-left: 1.2rem; font-size: var(--step--1); color: var(--text-muted); }
+/* Episode / Short switch */
+.ck-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-s); margin-bottom: var(--space-m); }
+.ck-mode {
+  font: inherit; text-align: left; color: var(--text); cursor: pointer;
+  background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  padding: var(--space-s) var(--space-m); display: flex; flex-direction: column; gap: 0.15rem;
+}
+.ck-mode span { font-size: var(--step--1); color: var(--text-muted); }
+.ck-mode:hover { border-color: var(--text-muted); }
+.ck-mode[aria-checked="true"] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); background: var(--bg-subtle); }
+.ck-pub[data-mode="episode"] [data-for-mode="short"],
+.ck-pub[data-mode="short"] [data-for-mode="episode"] { display: none; }
+
+/* Draft destinations */
+.ck-dests { display: grid; gap: var(--space-m); }
+.ck-dest { border: 1px solid var(--border); border-left: 4px solid var(--pc); border-radius: var(--radius); padding: var(--space-m); }
+.ck-dest-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-s); flex-wrap: wrap; }
+.ck-dest-name { font-family: var(--font-serif); font-size: var(--step-1); }
+.ck-dest-how { font-size: var(--step--1); margin: var(--space-2xs) 0 var(--space-s); }
+.ck-dest > :last-child { margin-bottom: 0; }
+.ck-kit-steps { margin: 0 0 var(--space-s); padding-left: 1.2rem; font-size: var(--step--1); color: var(--text-muted); }
 .ck-kit-steps li { margin-bottom: 0.2rem; }
-.ck-kit-rows { display: grid; margin-bottom: var(--space-m); }
+.ck-kit-rows { display: grid; margin-bottom: var(--space-s); }
 .ck-kit-row { display: grid; grid-template-columns: 8rem minmax(0, 1fr) auto; gap: var(--space-s); align-items: baseline; padding: 0.45rem 0; border-bottom: 1px solid var(--border); font-size: var(--step--1); }
 .ck-kit-label { color: var(--text-muted); font-size: 0.78rem; }
 .ck-kit-value { white-space: pre-wrap; max-height: 8.5rem; overflow: auto; overflow-wrap: anywhere; }

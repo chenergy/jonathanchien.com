@@ -21,7 +21,7 @@
       <span class="ck-updated" id="ck-updated"></span>
       <div class="ck-views" role="group" aria-label="View">
         <button type="button" class="ck-btn ck-btn-quiet" data-view="stats" aria-pressed="true">Stats</button>
-        <button type="button" class="ck-btn ck-btn-quiet" data-view="publish" aria-pressed="false">New episode</button>
+        <button type="button" class="ck-btn ck-btn-quiet" data-view="publish" aria-pressed="false">New post</button>
       </div>
       <button type="button" class="ck-btn" id="ck-refresh">Refresh</button>
       <button type="button" class="ck-btn ck-btn-quiet" id="ck-lock">Lock</button>
@@ -37,16 +37,27 @@
   </div>
 
   <div id="ck-view-publish" class="ck-pub" hidden>
-    <p class="ck-sub ck-pub-intro">Fill this in once. You get artwork sized for each platform, text checked against each platform's limits, and a Spotify kit to paste into Spotify for Creators. Apple Podcasts picks the episode up from Spotify's feed. Your text is kept as a draft in this browser only; images and video never leave your computer.</p>
+    <div class="ck-modes" role="radiogroup" aria-label="What are you posting?">
+      <button type="button" class="ck-mode" role="radio" data-mode="episode" aria-checked="true">
+        <strong>Full episode</strong>
+        <span>Spotify (Apple follows) and YouTube</span>
+      </button>
+      <button type="button" class="ck-mode" role="radio" data-mode="short" aria-checked="false">
+        <strong>Short video</strong>
+        <span>YouTube Shorts, Instagram Reels and TikTok</span>
+      </button>
+    </div>
+    <p class="ck-sub ck-pub-intro" id="pub-intro"></p>
 
     <form id="ck-pub-form" autocomplete="off">
-      <h2 class="label">1. Episode</h2>
+      <h2 class="label" data-for-mode="episode">1. Episode</h2>
+      <h2 class="label" data-for-mode="short">1. Short video</h2>
       <div class="ck-fields">
         <div class="ck-field ck-field-sm">
-          <label for="pub-number">Episode number</label>
+          <label for="pub-number"><span data-for-mode="episode">Episode number</span><span data-for-mode="short">From episode <span class="ck-opt">optional</span></span></label>
           <input id="pub-number" name="number" type="number" min="0" inputmode="numeric">
         </div>
-        <div class="ck-field ck-field-sm">
+        <div class="ck-field ck-field-sm" data-for-mode="episode">
           <label for="pub-season">Season <span class="ck-opt">optional</span></label>
           <input id="pub-season" name="season" type="number" min="0" inputmode="numeric">
         </div>
@@ -55,31 +66,31 @@
           <input id="pub-title" name="title" type="text" required>
         </div>
         <div class="ck-field ck-field-full">
-          <label for="pub-description">Description</label>
+          <label for="pub-description"><span data-for-mode="episode">Description</span><span data-for-mode="short">Caption</span></label>
           <textarea id="pub-description" name="description" rows="7"></textarea>
         </div>
         <div class="ck-field ck-field-wide">
-          <label for="pub-hashtags">Hashtags <span class="ck-opt">added to social captions</span></label>
+          <label for="pub-hashtags">Hashtags <span class="ck-opt">added to captions</span></label>
           <input id="pub-hashtags" name="hashtags" type="text" placeholder="#theculekids #podcast">
         </div>
-        <div class="ck-field ck-field-check">
+        <div class="ck-field ck-field-check" data-for-mode="episode">
           <label><input id="pub-explicit" name="explicit" type="checkbox"> Explicit</label>
         </div>
       </div>
 
-      <h2 class="label">2. Episode file</h2>
+      <h2 class="label"><span data-for-mode="episode">2. Episode file</span><span data-for-mode="short">2. Video file</span></h2>
       <div class="ck-drop">
-        <label class="ck-btn" for="pub-media">Choose video or audio</label>
+        <label class="ck-btn" for="pub-media"><span data-for-mode="episode">Choose video or audio</span><span data-for-mode="short">Choose video</span></label>
         <input id="pub-media" type="file" accept="video/*,audio/*" class="visually-hidden">
         <span class="ck-drop-name" id="pub-media-name">No file chosen</span>
       </div>
       <div id="pub-media-report"></div>
 
-      <h2 class="label">3. Artwork</h2>
+      <h2 class="label"><span data-for-mode="episode">3. Artwork</span><span data-for-mode="short">3. Cover</span></h2>
       <div class="ck-drop">
-        <label class="ck-btn" for="pub-art">Choose thumbnail</label>
+        <label class="ck-btn" for="pub-art"><span data-for-mode="episode">Choose thumbnail</span><span data-for-mode="short">Choose cover image</span></label>
         <input id="pub-art" type="file" accept="image/*" class="visually-hidden">
-        <span class="ck-drop-name" id="pub-art-name">Use your biggest version. Each platform gets its own crop below, and you can swap in a different image for any of them.</span>
+        <span class="ck-drop-name" id="pub-art-name"></span>
       </div>
       <div class="ck-crops" id="pub-crops"></div>
 
@@ -87,8 +98,9 @@
       <p class="ck-sub">These follow what you typed above until you edit one. Reset puts it back.</p>
       <div class="ck-texts" id="pub-texts"></div>
 
-      <h2 class="label">5. Spotify kit</h2>
-      <div class="ck-kit" id="pub-kit"></div>
+      <h2 class="label">5. Save as drafts</h2>
+      <p class="ck-sub">Nothing goes public from here. Each platform gets the post as a draft or private upload, and you publish it yourself.</p>
+      <div class="ck-dests" id="pub-dests"></div>
 
       <div class="ck-pub-foot">
         <button type="button" class="ck-btn ck-btn-quiet" id="pub-clear">Clear draft</button>
