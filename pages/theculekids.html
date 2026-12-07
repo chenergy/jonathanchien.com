@@ -19,19 +19,87 @@
     </div>
     <div class="ck-head-actions">
       <span class="ck-updated" id="ck-updated"></span>
+      <div class="ck-views" role="group" aria-label="View">
+        <button type="button" class="ck-btn ck-btn-quiet" data-view="stats" aria-pressed="true">Stats</button>
+        <button type="button" class="ck-btn ck-btn-quiet" data-view="publish" aria-pressed="false">New episode</button>
+      </div>
       <button type="button" class="ck-btn" id="ck-refresh">Refresh</button>
       <button type="button" class="ck-btn ck-btn-quiet" id="ck-lock">Lock</button>
     </div>
   </header>
 
-  <h2 class="label">At a glance</h2>
-  <div class="ck-tiles" id="ck-overview"></div>
+  <div id="ck-view-stats">
+    <h2 class="label">At a glance</h2>
+    <div class="ck-tiles" id="ck-overview"></div>
 
-  <h2 class="label">Platforms</h2>
-  <div class="ck-platforms" id="ck-platforms"></div>
+    <h2 class="label">Platforms</h2>
+    <div class="ck-platforms" id="ck-platforms"></div>
+  </div>
+
+  <div id="ck-view-publish" class="ck-pub" hidden>
+    <p class="ck-sub ck-pub-intro">Fill this in once. You get artwork sized for each platform, text checked against each platform's limits, and a Spotify kit to paste into Spotify for Creators. Apple Podcasts picks the episode up from Spotify's feed. Your text is kept as a draft in this browser only; images and video never leave your computer.</p>
+
+    <form id="ck-pub-form" autocomplete="off">
+      <h2 class="label">1. Episode</h2>
+      <div class="ck-fields">
+        <div class="ck-field ck-field-sm">
+          <label for="pub-number">Episode number</label>
+          <input id="pub-number" name="number" type="number" min="0" inputmode="numeric">
+        </div>
+        <div class="ck-field ck-field-sm">
+          <label for="pub-season">Season <span class="ck-opt">optional</span></label>
+          <input id="pub-season" name="season" type="number" min="0" inputmode="numeric">
+        </div>
+        <div class="ck-field ck-field-wide">
+          <label for="pub-title">Title</label>
+          <input id="pub-title" name="title" type="text" required>
+        </div>
+        <div class="ck-field ck-field-full">
+          <label for="pub-description">Description</label>
+          <textarea id="pub-description" name="description" rows="7"></textarea>
+        </div>
+        <div class="ck-field ck-field-wide">
+          <label for="pub-hashtags">Hashtags <span class="ck-opt">added to social captions</span></label>
+          <input id="pub-hashtags" name="hashtags" type="text" placeholder="#theculekids #podcast">
+        </div>
+        <div class="ck-field ck-field-check">
+          <label><input id="pub-explicit" name="explicit" type="checkbox"> Explicit</label>
+        </div>
+      </div>
+
+      <h2 class="label">2. Episode file</h2>
+      <div class="ck-drop">
+        <label class="ck-btn" for="pub-media">Choose video or audio</label>
+        <input id="pub-media" type="file" accept="video/*,audio/*" class="visually-hidden">
+        <span class="ck-drop-name" id="pub-media-name">No file chosen</span>
+      </div>
+      <div id="pub-media-report"></div>
+
+      <h2 class="label">3. Artwork</h2>
+      <div class="ck-drop">
+        <label class="ck-btn" for="pub-art">Choose thumbnail</label>
+        <input id="pub-art" type="file" accept="image/*" class="visually-hidden">
+        <span class="ck-drop-name" id="pub-art-name">Use your biggest version. Each platform gets its own crop below, and you can swap in a different image for any of them.</span>
+      </div>
+      <div class="ck-crops" id="pub-crops"></div>
+
+      <h2 class="label">4. Text for each platform</h2>
+      <p class="ck-sub">These follow what you typed above until you edit one. Reset puts it back.</p>
+      <div class="ck-texts" id="pub-texts"></div>
+
+      <h2 class="label">5. Spotify kit</h2>
+      <div class="ck-kit" id="pub-kit"></div>
+
+      <div class="ck-pub-foot">
+        <button type="button" class="ck-btn ck-btn-quiet" id="pub-clear">Clear draft</button>
+        <span class="ck-sub" id="pub-saved"></span>
+      </div>
+    </form>
+  </div>
 </section>
 
 <noscript><p class="note">This dashboard needs JavaScript.</p></noscript>
 
 <script src="assets/js/theculekids-vault.js" defer></script>
 <script src="assets/js/theculekids.js" defer></script>
+<script src="assets/js/theculekids-publish.js" defer></script>
