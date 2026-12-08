@@ -5,8 +5,8 @@
  *   - Short video: YouTube Shorts, Instagram Reels and TikTok.
  *
  * Everything lands as a draft or private upload; nothing here makes a post
- * public. This phase uploads nothing itself: it prepares artwork, text and
- * file checks, and gives draft steps for each platform.
+ * public. This phase uploads nothing itself: it checks artwork and files
+ * against each platform's rules, prepares text, and gives draft steps.
  *
  * Everything runs in this browser. Text fields are kept as a draft in
  * localStorage (one per kind) so a reload doesn't lose them; images and video
@@ -21,14 +21,16 @@
   /* ------------------------------------------------- platform rules */
   // Sizes and limits from each platform's docs (checked Dec 2026).
 
+  // `ratio` is width / height; `minW`/`maxW` are pixel widths; `types` are accepted formats.
   var ART = {
-    square: { id: 'square', name: 'Spotify & Apple', note: 'Square episode art, 1400 to 3000 px JPG. Saved as large as your image allows.',
-      w: 3000, h: 3000, minW: 1400, maxBytes: null, dl: 'Download cover' },
-    youtube: { id: 'youtube', name: 'YouTube thumbnail', note: '1280 × 720 JPG, under 2 MB.',
-      w: 1280, h: 720, maxBytes: 2 * 1024 * 1024, dl: 'Download thumbnail' },
-    vertical: { id: 'vertical', name: 'Reels & TikTok cover', note: '1080 × 1920 JPG, under 8 MB. The dotted box is the square Instagram shows on your profile grid. YouTube Shorts covers are picked in the YouTube app.',
-      w: 1080, h: 1920, maxBytes: 8 * 1024 * 1024, gridSquare: true, dl: 'Download cover' },
+    square: { id: 'square', name: 'Spotify & Apple cover', note: 'Square, 1400 to 3000 px, JPG or PNG.',
+      ratio: 1, minW: 1400, maxW: 3000, types: ['image/jpeg', 'image/png'], typeNames: 'JPG or PNG' },
+    youtube: { id: 'youtube', name: 'YouTube thumbnail', note: '16:9, 1280 × 720 recommended, under 2 MB, JPG or PNG.',
+      ratio: 16 / 9, minW: 640, maxBytes: 2 * 1024 * 1024, types: ['image/jpeg', 'image/png', 'image/gif', 'image/bmp'], typeNames: 'JPG, PNG, GIF or BMP' },
+    vertical: { id: 'vertical', name: 'Reels & TikTok cover', note: 'Optional. 9:16, 1080 × 1920 recommended, JPG under 8 MB. Without one, each platform uses a frame from the video. YouTube Shorts covers are picked in the YouTube app.',
+      ratio: 9 / 16, minW: 540, maxBytes: 8 * 1024 * 1024, types: ['image/jpeg'], typeNames: 'JPG' },
   };
+
 
   function fullEpisodeLine(d) { return d.number ? 'Full episode: Ep ' + d.number + ' of The Cule Kids, on Spotify, Apple Podcasts and YouTube.' : ''; }
 
@@ -96,7 +98,7 @@
   var DESTS = {
     spotify: { platform: 'spotify', name: 'Spotify', how: 'Draft in Spotify for Creators. Spotify has no upload API, so this one is always by hand.',
       link: { label: 'Spotify for Creators', url: 'https://creators.spotify.com/' },
-      steps: function (c) { return ['Start a new episode and upload ' + c.file + '.', 'Paste the details below and set the cover from the downloaded image.', 'Save it as a draft. Publish when you are ready.']; },
+      steps: function (c) { return ['Start a new episode and upload ' + c.file + '.', 'Paste the details below and set the cover image.', 'Save it as a draft. Publish when you are ready.']; },
       rows: function (c) { return [
         ['Title', c.text('spotify-title')], ['Description', c.text('spotify-description')],
         ['Episode number', c.d.number], ['Season', c.d.season, 'none'], ['Explicit', c.d.explicit ? 'Yes' : 'No'],
@@ -104,7 +106,7 @@
     apple: { platform: 'apple', name: 'Apple Podcasts', how: 'Nothing to do. Apple reads Spotify’s feed, so the episode appears there a few hours after you publish the Spotify draft.' },
     youtube: { platform: 'youtube', name: 'YouTube', how: 'Private upload. Once the Google sign-in is set up, this form will upload it as private for you to publish from YouTube Studio.',
       link: { label: 'YouTube Studio', url: 'https://studio.youtube.com/channel/UCUN7jzx84uSVdWouKNmOx5A/videos/upload' },
-      steps: function (c) { return ['Upload ' + c.file + ' and paste the title and description.', 'Set the thumbnail from the downloaded image.', 'Under Visibility, choose Private and save. Publish from Studio when you are ready.']; },
+      steps: function (c) { return ['Upload ' + c.file + ' and paste the title and description.', 'Set the thumbnail.', 'Under Visibility, choose Private and save. Publish from Studio when you are ready.']; },
       rows: function (c) { return [['Title', c.text('youtube-title')], ['Description', c.text('youtube-description')]]; },
       art: 'youtube' },
     shorts: { platform: 'youtube', name: 'YouTube Shorts', how: 'Private upload. Once the Google sign-in is set up, this form will upload it as private for you to publish from YouTube Studio.',
@@ -117,14 +119,13 @@
       rows: function (c) { return [['Caption', c.text('instagram-caption')]]; }, art: 'vertical' },
     tiktok: { platform: 'tiktok', name: 'TikTok', how: 'Draft in your TikTok inbox. Once the TikTok upload permission is set up, this form will send it there, and you finish posting in the app.',
       link: { label: 'TikTok Studio', url: 'https://www.tiktok.com/tiktokstudio/upload' },
-      steps: function (c) { return ['Upload ' + c.file + ' and paste the caption.', 'Set the cover from the downloaded image.', 'Choose Save draft (in the app) or Save as draft (on the web). Post when you are ready.']; },
+      steps: function (c) { return ['Upload ' + c.file + ' and paste the caption.', 'Set the cover image.', 'Choose Save draft (in the app) or Save as draft (on the web). Post when you are ready.']; },
       rows: function (c) { return [['Caption', c.text('tiktok-caption')]]; }, art: 'vertical' },
   };
 
   var MODES = {
     episode: {
       intro: 'Fill this in once. You get artwork sized for each platform, text checked against each platform’s limits, and the steps to save it as a draft on Spotify and YouTube. Apple Podcasts follows Spotify. Your text is kept as a draft in this browser only; images and video never leave your computer.',
-      artHint: 'Use your biggest version. Spotify and YouTube each get their own crop below, and you can swap in a different image for either.',
       art: ['square', 'youtube'],
       texts: ['spotify-title', 'spotify-description', 'youtube-title', 'youtube-description'],
       media: ['spotify', 'youtube'],
@@ -132,7 +133,6 @@
     },
     short: {
       intro: 'For clips and trailers. They go to YouTube Shorts, Instagram Reels and TikTok, not Spotify. Your text is kept as a draft in this browser only; images and video never leave your computer.',
-      artHint: 'Optional. A 9:16 cover for Reels and TikTok; otherwise each platform uses a frame from the video.',
       art: ['vertical'],
       texts: ['shorts-title', 'shorts-description', 'instagram-caption', 'tiktok-caption'],
       media: ['shorts', 'reels', 'tiktok'],
@@ -202,9 +202,7 @@
   /* ------------------------------------------------------------- state */
 
   function freshState() {
-    var crops = {};
-    Object.keys(ART).forEach(function (k) { crops[k] = { zoom: 1, fx: 0.5, fy: 0.5 }; });
-    return { fields: {}, overrides: {}, crops: crops, sources: {}, mainImage: null, mainImageName: '', media: null };
+    return { fields: {}, overrides: {}, images: {}, media: null };
   }
   var mode = 'episode';
   var states = { episode: freshState(), short: freshState() };
@@ -222,11 +220,6 @@
     };
   }
   function textValue(id) { return has(S().overrides, id) ? S().overrides[id] : TEXTS[id].make(shared()); }
-
-  function slugBase() {
-    var n = $('pub-number').value;
-    return 'theculekids' + (mode === 'short' ? '-short' : '') + (n ? '-ep' + n : '');
-  }
 
   /* ------------------------------------------------------------- draft */
 
@@ -249,7 +242,7 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
       try {
-        localStorage.setItem(DRAFT_PREFIX + m, JSON.stringify({ fields: st.fields, overrides: st.overrides, crops: st.crops }));
+        localStorage.setItem(DRAFT_PREFIX + m, JSON.stringify({ fields: st.fields, overrides: st.overrides }));
         $('pub-saved').textContent = 'Draft saved in this browser.';
       } catch (e) { $('pub-saved').textContent = "Couldn't save the draft in this browser."; }
     }, 400);
@@ -262,7 +255,6 @@
       var st = states[m];
       st.fields = d.fields || {};
       st.overrides = d.overrides || {};
-      Object.keys(d.crops || {}).forEach(function (k) { if (st.crops[k]) st.crops[k] = d.crops[k]; });
       st.restored = true;
     });
   }
@@ -322,144 +314,58 @@
     });
   }
 
-  // Draw `img` into a w × h canvas with cover-fit, zoom and focus point.
-  function drawCrop(canvas, img, w, h, crop) {
-    canvas.width = w;
-    canvas.height = h;
-    var ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, w, h);
-    var scale = Math.max(w / img.naturalWidth, h / img.naturalHeight) * crop.zoom;
-    var dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, -(dw - w) * crop.fx, -(dh - h) * crop.fy, dw, dh);
-  }
-
-  // Output size. Square art scales between Apple's 1400 and 3000 px so a smaller
-  // source isn't blown up past what it has; the others are fixed sizes.
-  function sizeFor(a, img, crop) {
-    if (!a.minW || !img) return { w: a.w, h: a.h };
-    var native = Math.floor(Math.min(img.naturalWidth, img.naturalHeight) / crop.zoom);
-    var side = Math.max(a.minW, Math.min(a.w, native));
-    return { w: side, h: side };
-  }
-
-  function sourceFor(a) { return S().sources[a.id] || S().mainImage; }
-
-  // Full-size JPEG, stepping quality down until it fits the platform's size cap.
-  function exportJpeg(a) {
-    var img = sourceFor(a), crop = S().crops[a.id];
-    var canvas = document.createElement('canvas');
-    var out = sizeFor(a, img, crop);
-    drawCrop(canvas, img, out.w, out.h, crop);
-    var qualities = [0.92, 0.85, 0.78, 0.7, 0.6, 0.5];
-    function attempt(i) {
-      return new Promise(function (resolve) { canvas.toBlob(resolve, 'image/jpeg', qualities[i]); })
-        .then(function (blob) {
-          if (!a.maxBytes || blob.size <= a.maxBytes || i === qualities.length - 1) return blob;
-          return attempt(i + 1);
-        });
+  // Check an image against a platform's rules. Returns a list of warnings.
+  function checkImage(a, file, img) {
+    var w = img.naturalWidth, h = img.naturalHeight, issues = [];
+    if (a.types && a.types.indexOf(file.type) < 0) issues.push('Needs ' + a.typeNames + '.');
+    if (Math.abs(w / h - a.ratio) > 0.02) {
+      issues.push('Should be ' + (a.ratio === 1 ? 'square' : a.ratio > 1 ? '16:9' : '9:16') + ', or the platform may crop it.');
     }
-    return attempt(0);
+    if (a.minW && w < a.minW) issues.push('At least ' + a.minW + ' px wide.');
+    if (a.maxW && w > a.maxW) issues.push('At most ' + a.maxW + ' px wide.');
+    if (a.maxBytes && file.size > a.maxBytes) issues.push('Must be under ' + bytes(a.maxBytes) + '.');
+    return issues;
   }
 
-  function saveBlob(blob, name) {
-    var url = URL.createObjectURL(blob);
-    var a = el('a', { href: url, download: name });
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-  }
-
-  function downloadButton(a, label) {
-    var btn = el('button', { type: 'button', class: 'ck-btn', text: label, disabled: !sourceFor(a) });
-    btn.addEventListener('click', function () {
-      if (!sourceFor(a)) return;
-      btn.disabled = true;
-      exportJpeg(a).then(function (blob) { saveBlob(blob, slugBase() + '-' + a.id + '.jpg'); })
-        .finally(function () { btn.disabled = false; });
-    });
-    return btn;
-  }
-
-  function renderArtName() {
-    var st = S();
-    $('pub-art-name').textContent = st.mainImage
-      ? st.mainImageName + ' · ' + st.mainImage.naturalWidth + ' × ' + st.mainImage.naturalHeight
-      : M().artHint;
-  }
-
-  function renderCrops() {
-    renderArtName();
-    fill($('pub-crops'), M().art.map(function (key) {
+  function renderArts() {
+    fill($('pub-arts'), M().art.map(function (key) {
       var a = ART[key];
-      var crop = S().crops[a.id];
-      var preview = el('canvas', { class: 'ck-crop-canvas', role: 'img', 'aria-label': a.name + ' preview' });
-      var frame = el('div', { class: 'ck-crop-frame' + (a.h > a.w ? ' is-tall' : ''), style: 'aspect-ratio:' + a.w + '/' + a.h }, [
-        preview,
-        a.gridSquare ? el('div', { class: 'ck-crop-grid', title: 'Profile grid crop' }) : null,
-        el('div', { class: 'ck-crop-empty', text: 'Choose an image above' }),
-      ]);
-      var sizeLine = el('p', { class: 'ck-crop-size' });
-      var warnLine = el('p', { class: 'ck-crop-warn' });
-      var swap = el('input', { type: 'file', accept: 'image/*', class: 'visually-hidden', id: 'pub-swap-' + a.id });
-
-      function slider(label, key2, min, max, step) {
-        var input = el('input', { type: 'range', min: min, max: max, step: step, value: crop[key2], 'aria-label': a.name + ' ' + label });
-        input.addEventListener('input', function () { crop[key2] = +input.value; draw(); saveDraft(); if (a.minW) renderDests(); });
-        return el('label', { class: 'ck-slider' }, [el('span', { text: label }), input]);
-      }
-
-      function draw() {
-        var img = sourceFor(a);
-        frame.classList.toggle('has-image', !!img);
-        download.disabled = !img;
-        if (!img) { warnLine.textContent = ''; sizeLine.textContent = ''; return; }
-        // Preview at a fraction of full size; downloads render at full size.
-        var pw = Math.min(a.w, 640), ph = Math.round(pw * a.h / a.w);
-        drawCrop(preview, img, pw, ph, crop);
-        var out = sizeFor(a, img, crop);
-        var fitScale = Math.max(out.w / img.naturalWidth, out.h / img.naturalHeight) * crop.zoom;
-        sizeLine.textContent = 'Saves as ' + out.w + ' × ' + out.h + '.';
-        warnLine.textContent = fitScale > 1.05
-          ? 'This image is ' + img.naturalWidth + ' × ' + img.naturalHeight + ', so it is enlarged to fill ' + out.w + ' × ' + out.h + ' and may look soft.'
-          : '';
-      }
-
-      var download = downloadButton(a, 'Download');
-      swap.addEventListener('change', function () {
-        var f = swap.files[0];
+      var pick = S().images[a.id];
+      var inputId = 'pub-art-' + a.id;
+      var input = el('input', { type: 'file', accept: a.types.join(','), class: 'visually-hidden', id: inputId });
+      input.addEventListener('change', function () {
+        var f = input.files[0];
         if (!f) return;
-        loadImage(f).then(function (img) { S().sources[a.id] = img; draw(); renderDests(); }, showArtError);
+        var st = S();
+        loadImage(f).then(function (img) {
+          st.images[a.id] = { file: f, img: img, issues: checkImage(a, f, img) };
+        }, function (err) {
+          st.images[a.id] = { file: f, img: null, issues: [err.message] };
+        }).then(function () { if (st === S()) { renderArts(); renderDests(); } });
       });
-      var reset = el('button', { type: 'button', class: 'ck-btn ck-btn-quiet', text: 'Recenter' });
-      reset.addEventListener('click', function () {
-        S().crops[a.id] = { zoom: 1, fx: 0.5, fy: 0.5 };
-        renderCrops();
-        saveDraft();
-      });
-
-      var card = el('div', { class: 'ck-crop' }, [
-        el('div', { class: 'ck-crop-head' }, [el('strong', { text: a.name }), el('span', { class: 'ck-sub', text: a.note })]),
-        frame, sizeLine, warnLine,
-        el('div', { class: 'ck-sliders' }, [
-          slider('Zoom', 'zoom', 1, 3, 0.01),
-          slider('Left / right', 'fx', 0, 1, 0.005),
-          slider('Up / down', 'fy', 0, 1, 0.005),
-        ]),
-        el('div', { class: 'ck-crop-actions' }, [
-          download,
-          el('label', { class: 'ck-btn ck-btn-quiet', for: swap.id, text: 'Use a different image' }),
-          swap, reset,
+      var status = pick
+        ? (pick.issues.length
+            ? el('ul', { class: 'ck-art-issues' }, pick.issues.map(function (t) { return el('li', { text: t }); }))
+            : el('p', { class: 'ck-art-ok', text: 'Fits.' }))
+        : null;
+      var remove = pick ? el('button', { type: 'button', class: 'ck-link', text: 'Remove' }) : null;
+      if (remove) remove.addEventListener('click', function () { delete S().images[a.id]; renderArts(); renderDests(); });
+      return el('div', { class: 'ck-art' + (a.ratio < 1 ? ' is-tall' : '') }, [
+        el('div', { class: 'ck-art-thumb', style: 'aspect-ratio:' + a.ratio }, pick && pick.img ? el('img', { src: pick.img.src, alt: '' }) : null),
+        el('div', { class: 'ck-art-body' }, [
+          el('strong', { text: a.name }),
+          el('span', { class: 'ck-sub', text: a.note }),
+          el('div', { class: 'ck-drop' }, [
+            el('label', { class: 'ck-btn' + (pick ? ' ck-btn-quiet' : ''), for: inputId, text: pick ? 'Change' : 'Choose image' }),
+            input,
+            pick ? el('span', { class: 'ck-drop-name', text: pick.file.name + (pick.img ? ' · ' + pick.img.naturalWidth + ' × ' + pick.img.naturalHeight : '') + ' · ' + bytes(pick.file.size) }) : null,
+            remove,
+          ]),
+          status,
         ]),
       ]);
-      draw();
-      return card;
     }));
   }
-
-  function showArtError(err) { $('pub-art-name').textContent = err.message || String(err); }
 
   /* -------------------------------------------------------------- text */
 
@@ -528,7 +434,7 @@
         el('p', { class: 'ck-dest-how', text: dest.how }),
         dest.steps ? el('ol', { class: 'ck-kit-steps' }, dest.steps(ctx).map(function (s) { return el('li', { text: s }); })) : null,
         rows.length ? el('div', { class: 'ck-kit-rows' }, rows.map(function (r) { return kitRow(r[0], r[1], r[2]); })) : null,
-        art ? el('div', { class: 'ck-crop-actions' }, [downloadButton(art, art.dl)]) : null,
+        art ? el('p', { class: 'ck-dest-art' }, [art.name + ': ', S().images[art.id] ? S().images[art.id].file.name : el('span', { class: 'ck-opt', text: 'not chosen' })]) : null,
       ]);
     }).concat([missingNote(d)]));
   }
@@ -547,7 +453,8 @@
     var missing = [];
     if (!d.title.trim()) missing.push('a title');
     if (mode === 'episode' && !d.number) missing.push('an episode number');
-    if (mode === 'episode' && !S().mainImage) missing.push('a thumbnail');
+    if (mode === 'episode' && !S().images.square) missing.push('the Spotify cover');
+    if (mode === 'episode' && !S().images.youtube) missing.push('the YouTube thumbnail');
     if (!S().media) missing.push(mode === 'episode' ? 'the episode file' : 'the video file');
     return missing.length ? el('p', { class: 'ck-msg', text: 'Still missing: ' + missing.join(', ') + '.' }) : null;
   }
@@ -565,11 +472,10 @@
     $('pub-intro').textContent = M().intro;
     $('pub-media').setAttribute('accept', mode === 'episode' ? 'video/*,audio/*' : 'video/*');
     $('pub-media').value = '';
-    $('pub-art').value = '';
     writeFields(S().fields);
     $('pub-saved').textContent = S().restored ? 'Draft restored from this browser.' : '';
     renderMedia();
-    renderCrops();
+    renderArts();
     renderTexts();
     renderDests();
   }
@@ -605,17 +511,6 @@
       var st = S();
       $('pub-media-name').textContent = 'Reading ' + f.name + '…';
       readMedia(f).then(function (m) { st.media = m; if (st === S()) { renderMedia(); renderDests(); } });
-    });
-
-    $('pub-art').addEventListener('change', function () {
-      var f = $('pub-art').files[0];
-      if (!f) return;
-      var st = S();
-      loadImage(f).then(function (img) {
-        st.mainImage = img;
-        st.mainImageName = f.name;
-        if (st === S()) { renderCrops(); renderDests(); }
-      }, showArtError);
     });
 
     $('pub-clear').addEventListener('click', function () {

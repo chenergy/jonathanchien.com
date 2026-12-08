@@ -168,7 +168,7 @@
 
 .ck-drop { display: flex; gap: var(--space-s); align-items: center; flex-wrap: wrap; }
 .ck-drop-name { font-size: var(--step--1); color: var(--text-muted); }
-.ck-drop label.ck-btn:focus-within, .ck-crop-actions label.ck-btn:focus-within { outline: 2px solid var(--ring); }
+.ck-drop:has(input:focus-visible) label.ck-btn { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 .ck-checks { list-style: none; padding: 0; margin: var(--space-s) 0 0; font-size: var(--step--1); }
 .ck-checks li { display: flex; gap: var(--space-s); align-items: baseline; padding: 0.35rem 0 0.35rem var(--space-s); border-left: 3px solid var(--pc); }
@@ -176,25 +176,19 @@
 .ck-checks li.is-warn span:last-child::before { content: "\25B2  "; color: light-dark(#a86a00, #e0b050); }
 .ck-checks li.is-ok span:last-child::before { content: "\25CF  "; color: light-dark(#2f7d4f, #6cc28f); }
 
-/* Artwork crops */
-.ck-crops { display: grid; gap: var(--space-m); margin-top: var(--space-m); grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); align-items: start; }
-.ck-crop { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-s); display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
-.ck-crop-head { display: flex; flex-direction: column; gap: 0.1rem; }
-.ck-crop-head .ck-sub { margin: 0; font-size: 0.74rem; }
-.ck-crop-frame { position: relative; width: 100%; background: var(--bg-inset); border-radius: 4px; overflow: hidden; }
-.ck-crop-frame.is-tall { max-width: 11rem; margin-inline: auto; }
-.ck-crop-canvas { display: none; width: 100%; height: 100%; }
-.ck-crop-frame.has-image .ck-crop-canvas { display: block; }
-.ck-crop-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.74rem; color: var(--text-faint); text-align: center; padding: var(--space-s); }
-.ck-crop-frame.has-image .ck-crop-empty { display: none; }
-.ck-crop-grid { position: absolute; left: 0; right: 0; top: 50%; aspect-ratio: 1; transform: translateY(-50%); border: 1.5px dashed rgb(255 255 255 / 0.85); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35); pointer-events: none; display: none; }
-.ck-crop-frame.has-image .ck-crop-grid { display: block; }
-.ck-crop-warn { font-size: 0.74rem; color: light-dark(#a86a00, #e0b050); margin: 0; }
-.ck-crop-warn:empty { display: none; }
-.ck-sliders { display: grid; gap: 0.2rem; }
-.ck-slider { display: grid; grid-template-columns: 5.5rem 1fr; align-items: center; font-size: 0.74rem; color: var(--text-muted); }
-.ck-slider input { width: 100%; accent-color: var(--accent); }
-.ck-crop-actions { display: flex; gap: var(--space-xs); flex-wrap: wrap; margin-top: var(--space-2xs); }
+/* Artwork: one chooser per platform */
+.ck-arts { display: grid; gap: var(--space-s); }
+.ck-art { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--space-m); align-items: start; border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-s); }
+.ck-art.is-tall { grid-template-columns: 5rem minmax(0, 1fr); }
+.ck-art-thumb { width: 100%; background: var(--bg-inset); border-radius: 4px; overflow: hidden; }
+.ck-art-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ck-art-body { display: flex; flex-direction: column; gap: var(--space-2xs); }
+.ck-art-body > .ck-sub { margin: 0 0 var(--space-2xs); font-size: 0.78rem; }
+.ck-art-ok, .ck-art-issues { font-size: 0.78rem; margin: var(--space-2xs) 0 0; }
+.ck-art-ok::before { content: "\25CF  "; color: light-dark(#2f7d4f, #6cc28f); }
+.ck-art-issues { list-style: none; padding: 0; color: light-dark(#a86a00, #e0b050); }
+.ck-art-issues li::before { content: "\25B2  "; }
+.ck-dest-art { font-size: var(--step--1); color: var(--text-muted); margin: 0; }
 
 /* Per-platform text */
 .ck-texts { display: grid; gap: var(--space-m); }
@@ -243,5 +237,3 @@
 .ck-kit-value.is-empty { color: var(--text-faint); }
 .ck-pub-foot { display: flex; gap: var(--space-s); align-items: center; margin-top: var(--space-l); }
 .ck-pub-foot .ck-sub { margin: 0; }
-.ck-crop-size { font-size: 0.74rem; color: var(--text-faint); margin: 0; }
-.ck-crop-size:empty { display: none; }
