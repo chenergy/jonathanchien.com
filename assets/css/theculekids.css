@@ -237,3 +237,15 @@
 .ck-kit-value.is-empty { color: var(--text-faint); }
 .ck-pub-foot { display: flex; gap: var(--space-s); align-items: center; margin-top: var(--space-l); }
 .ck-pub-foot .ck-sub { margin: 0; }
+
+/* YouTube upload */
+.ck-upload-box { display: flex; flex-direction: column; gap: var(--space-xs); align-items: flex-start; margin-bottom: var(--space-s); }
+.ck-upload-box .ck-msg { margin: 0; }
+.ck-progress { width: 100%; height: 8px; background: var(--bg-inset); border-radius: 4px; overflow: hidden; }
+.ck-progress-bar { height: 100%; background: var(--pc, var(--accent)); transition: width 0.3s; }
+@media (prefers-reduced-motion: reduce) { .ck-progress-bar { transition: none; } }
+.ck-upload-ok { font-size: var(--step--1); margin: 0; }
+.ck-upload-ok::before { content: "\25CF  "; color: light-dark(#2f7d4f, #6cc28f); }
+.ck-upload-todo { margin: 0; padding-left: 1.1rem; font-size: 0.78rem; color: var(--text-muted); }
+.ck-manual { margin-top: var(--space-xs); }
+.ck-actions { display: flex; gap: var(--space-xs); flex-wrap: wrap; }
