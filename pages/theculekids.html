@@ -69,7 +69,7 @@
           <input id="tpl-hashtags" type="text" placeholder="#theculekids #podcast">
         </div>
       </div>
-      <p class="ck-sub ck-tpl-help">Write {number} or {season} anywhere in the title or <span data-for-mode="episode">description</span><span data-for-mode="short">caption</span>, here or in the form, and each platform gets the real <span data-for-mode="episode">episode number and season</span><span data-for-mode="short">episode number</span>. Parts marked [CHANGE: ...] are different on every post: replace them in the form.</p>
+      <p class="ck-sub ck-tpl-help">Write {number} or {season} anywhere in the title or <span data-for-mode="episode">description</span><span data-for-mode="short">caption</span>, here or in the form, and each platform gets the real <span data-for-mode="episode">episode number and season</span><span data-for-mode="short">episode number</span>. Parts marked [CHANGE: ...] are different on every post: replace them in the form.<span data-for-mode="episode"> {chapters} marks where YouTube gets the chapters; Spotify leaves them out.</span></p>
       <div class="ck-actions">
         <button type="button" class="ck-btn ck-btn-quiet" id="tpl-apply">Fill this draft from the template</button>
         <button type="button" class="ck-link" id="tpl-reset" hidden>Reset to defaults</button>
@@ -81,7 +81,7 @@
       <h2 class="label" data-for-mode="short">1. Short video</h2>
       <div class="ck-fields">
         <div class="ck-field ck-field-sm">
-          <label for="pub-number"><span data-for-mode="episode">Episode number</span><span data-for-mode="short">From episode <span class="ck-opt">optional</span></span></label>
+          <label for="pub-number"><span data-for-mode="episode">Episode number</span><span data-for-mode="short">From episode</span></label>
           <input id="pub-number" name="number" type="number" min="0" inputmode="numeric" required>
         </div>
         <div class="ck-field ck-field-sm" data-for-mode="episode">
@@ -95,6 +95,10 @@
         <div class="ck-field ck-field-full">
           <label for="pub-description"><span data-for-mode="episode">Description</span><span data-for-mode="short">Caption</span></label>
           <textarea id="pub-description" name="description" rows="14"></textarea>
+        </div>
+        <div class="ck-field ck-field-full" data-for-mode="episode">
+          <label for="pub-chapters">Chapters <span class="ck-opt">YouTube only, one per line</span></label>
+          <textarea id="pub-chapters" name="chapters" rows="6" placeholder="0:00 Intro&#10;12:44 First topic"></textarea>
         </div>
         <div class="ck-field ck-field-wide">
           <label for="pub-hashtags">Hashtags <span class="ck-opt">added to captions</span></label>

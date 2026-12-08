@@ -18,7 +18,7 @@
 
   var DRAFT_PREFIX = 'ck-post-draft-';
   var MODE_KEY = 'ck-post-mode';
-  var TEMPLATE_KEY = 'ck-post-template';
+  var TEMPLATE_KEY = 'ck-post-template-v2';
 
   /* ------------------------------------------------- platform rules */
   // Sizes and limits from each platform's docs (checked Dec 2026).
@@ -34,30 +34,38 @@
   };
 
 
-  function fullEpisodeLine(d) { return d.number ? 'Full episode: Ep ' + d.number + ' of The Cule Kids, on Spotify, Apple Podcasts and YouTube.' : ''; }
+  // Chapters only work on YouTube. They go where the description says
+  // {chapters}, or after it if it doesn't; elsewhere that spot is dropped,
+  // along with the separator after it.
+  function withChapters(desc, chapters) {
+    chapters = (chapters || '').trim();
+    if (desc.indexOf('{chapters}') < 0) return chapters ? join([desc, chapters]) : desc;
+    if (chapters) return desc.replace('{chapters}', chapters);
+    return desc.replace(/\{chapters\}(\s*(\u2014\u2014|---)\s*)?/, '').replace(/\n{3,}/g, '\n\n').trim();
+  }
 
   var TEXTS = {
     'spotify-title': { platform: 'spotify', label: 'title', max: 200, rows: 1,
       make: function (d) { return d.title; } },
     'spotify-description': { platform: 'spotify', label: 'description', max: 4000, rows: 6,
-      make: function (d) { return d.description; } },
+      make: function (d) { return withChapters(d.description, ''); } },
     'youtube-title': { platform: 'youtube', label: 'title', max: 100, rows: 1,
       make: function (d) { return d.title; },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'youtube-description': { platform: 'youtube', label: 'description', max: 5000, rows: 6,
-      make: function (d) { return join([d.description, d.hashtags]); },
+      make: function (d) { return join([withChapters(d.description, d.chapters), d.hashtags]); },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'shorts-title': { platform: 'youtube', name: 'YouTube Shorts', label: 'title', max: 100, rows: 1,
       make: function (d) { return d.title; },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'shorts-description': { platform: 'youtube', name: 'YouTube Shorts', label: 'description', max: 5000, rows: 4,
-      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); },
+      make: function (d) { return join([withChapters(d.description, ''), d.hashtags]); },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'instagram-caption': { platform: 'instagram', label: 'caption', max: 2200, rows: 4,
-      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); },
+      make: function (d) { return join([withChapters(d.description, ''), d.hashtags]); },
       check: function (v) { return hashtagCount(v) > 30 ? 'Instagram allows at most 30 hashtags.' : null; } },
     'tiktok-caption': { platform: 'tiktok', label: 'caption', max: 2200, rows: 4,
-      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); } },
+      make: function (d) { return join([withChapters(d.description, ''), d.hashtags]); } },
   };
 
   function isLandscape(m) { return m.width && m.height && m.width > m.height; }
@@ -150,7 +158,7 @@
   };
 
   var PLATFORM_NAMES = { spotify: 'Spotify', youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok', apple: 'Apple Podcasts' };
-  var FIELD_IDS = ['pub-number', 'pub-season', 'pub-title', 'pub-description', 'pub-hashtags', 'pub-explicit'];
+  var FIELD_IDS = ['pub-number', 'pub-season', 'pub-title', 'pub-description', 'pub-chapters', 'pub-hashtags', 'pub-explicit'];
 
   /* ------------------------------------------------------------ helpers */
 
@@ -223,6 +231,7 @@
       number: $('pub-number').value.trim(),
       season: mode === 'episode' ? $('pub-season').value.trim() : '',
       hashtags: $('pub-hashtags').value,
+      chapters: mode === 'episode' ? $('pub-chapters').value : '',
       explicit: mode === 'episode' && $('pub-explicit').checked,
     };
     d.title = fillIn($('pub-title').value, d);
@@ -250,7 +259,7 @@
     'Follow the five of us as we build a life, a home and a future together on our own terms in The Polycule, a new unscripted docuseries coming exclusively to WOW Presents Plus.\n' +
     '#ThePolycule starring @theculekids, coming soon to @wowpresentsplus.',
     SEP,
-    '[CHANGE: chapters, one per line, like 0:00 Intro]',
+    '{chapters}',
     SEP,
     'ABOUT THE CULE KIDS',
     'We’re the Cule Kids, a 5-person polycule based in the SF Bay Area, consisting of Eric, Michael, Milty, JC, and JJ. In this podcast, we hope to share with you our experiences and thoughts, and give a window into what it’s like being gaysian, poly, and just generally human. We’ll answer questions that we have gotten about our relationship, and chat about topics that we think we are able to give interesting perspectives on. New episodes every so often! Subscribe to the show here on Youtube, or check out our Instagram and TikTok accounts @theculekids for other cute (and maybe spicy?) content.',
@@ -277,8 +286,14 @@
     },
     short: {
       'tpl-title': '[CHANGE: title]',
-      'tpl-description': ['[CHANGE: caption]'].concat(BOILERPLATE).join('\n\n'),
-      'tpl-hashtags': '',
+      'tpl-description': [
+        '[CHANGE: caption]',
+        'Clip from episode {number} \u201c[CHANGE: episode title]\u201d of our podcast. Check out the full episode on YouTube and Spotify!\n' +
+        '---\n' +
+        'Follow the five of us as we build a life, a home and a future together on our own terms in The Polycule, a new unscripted docuseries coming exclusively to WOW Presents Plus.\n' +
+        '#ThePolycule starring @theculekids, coming soon to @wowpresentsplus.',
+      ].join('\n\n'),
+      'tpl-hashtags': '#theculekidspodcast #theculekids #gaysian #polycule',
     },
   };
   function copyOf(o) { return JSON.parse(JSON.stringify(o)); }
@@ -970,6 +985,7 @@
     if (changesLeft(d.description).length) missing.push('the [CHANGE] parts of the ' + (mode === 'episode' ? 'description' : 'caption'));
     if (mode === 'episode' && !d.number) missing.push('the episode number');
     if (mode === 'episode' && !d.season) missing.push('the season');
+    if (mode === 'short' && !d.number && /\{number\}/.test($('pub-title').value + $('pub-description').value)) missing.push('the episode it\u2019s from');
     if (mode === 'episode' && !S().images.square) missing.push('the Spotify cover');
     if (mode === 'episode' && !S().images.youtube) missing.push('the YouTube thumbnail');
     if (!S().media) missing.push(mode === 'episode' ? 'the episode file' : 'the video file');
