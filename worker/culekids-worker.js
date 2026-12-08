@@ -4,16 +4,18 @@
  * Keeps platform tokens out of the browser and lets the dashboard reach APIs
  * that ad blockers or CORS would otherwise stop. It stores no analytics: every
  * request is passed straight through to the platform. The only thing it keeps
- * is TikTok's login (in KV), because TikTok tokens expire daily.
+ * are the TikTok and YouTube logins (in KV), because their tokens expire.
  *
  * Secrets (Worker → Settings → Variables and secrets, type "Secret"):
  *   WORKER_TOKEN          shared with the dashboard vault; requests without it are refused
  *   IG_TOKEN              Instagram API (Unified login) access token
  *   TIKTOK_CLIENT_SECRET  TikTok app client secret
+ *   YT_CLIENT_SECRET      Google OAuth client secret (YouTube uploads)
  * Variables (type "Text"):
  *   TIKTOK_CLIENT_KEY     TikTok app client key
+ *   YT_CLIENT_ID          Google OAuth client ID (YouTube uploads)
  * Bindings:
- *   TOKENS                a KV namespace (stores the TikTok login and uploaded Spotify CSVs)
+ *   TOKENS                a KV namespace (stores the TikTok and YouTube logins and uploaded Spotify CSVs)
  *
  * Routes:
  *   GET /instagram/<graph path>?<params>  →  graph.facebook.com/v26.0/<graph path>
@@ -23,6 +25,10 @@
  *   GET    /spotify/files                 →  uploaded Spotify for Creators CSV exports
  *   POST   /spotify/files?name=<file>     ←  upload one (body = CSV text)
  *   DELETE /spotify/files?name=<file>     →  remove one
+ *   GET /youtube/login?key=<WORKER_TOKEN> →  starts the one-time YouTube (Google) login
+ *   GET /youtube/callback                 ←  Google redirects here after login
+ *   GET /youtube/token                    →  a short-lived upload-only access token, so the
+ *                                            browser can send large video files straight to YouTube
  */
 
 const ALLOWED_ORIGINS = [
@@ -48,6 +54,10 @@ const TIKTOK_KV_KEY = 'tiktok-login';
 const SPOTIFY_PREFIX = 'spotify:';
 const SPOTIFY_MAX_BYTES = 2 * 1024 * 1024;
 
+// youtube.upload only: it can upload videos and set thumbnails, nothing else.
+const YT_SCOPE = 'https://www.googleapis.com/auth/youtube.upload';
+const YT_KV_KEY = 'youtube-login';
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -72,6 +82,8 @@ export default {
     // Browser-navigation routes for the one-time TikTok login (no Authorization header possible).
     if (url.pathname === '/tiktok/login') return tiktokLogin(url, env);
     if (url.pathname === '/tiktok/callback') return tiktokCallback(url, env);
+    if (url.pathname === '/youtube/login') return youtubeLogin(url, env);
+    if (url.pathname === '/youtube/callback') return youtubeCallback(url, env);
 
     const auth = request.headers.get('Authorization') || '';
     if (!env.WORKER_TOKEN || !safeEqual(auth, 'Bearer ' + env.WORKER_TOKEN)) {
@@ -110,9 +122,115 @@ export default {
       }
     }
 
+    if (url.pathname === '/youtube/token') {
+      try {
+        return reply(200, await youtubeAccessToken(env));
+      } catch (err) {
+        return reply(err.status || 502, { error: { message: err.message, code: err.code } });
+      }
+    }
+
     return reply(404, { error: { message: 'Not found' } });
   },
 };
+
+/* --------------------------------------------------------------- YouTube */
+
+function youtubeSetupError(env) {
+  if (!env.TOKENS) return 'The TOKENS KV namespace is not bound to the Worker';
+  if (!env.YT_CLIENT_ID) return 'YT_CLIENT_ID is not set on the Worker';
+  if (!env.YT_CLIENT_SECRET) return 'YT_CLIENT_SECRET is not set on the Worker';
+  return null;
+}
+
+async function youtubeLogin(url, env) {
+  const problem = youtubeSetupError(env);
+  if (problem) return page('YouTube is not set up yet', problem, 500);
+  if (!env.WORKER_TOKEN || !safeEqual(url.searchParams.get('key') || '', env.WORKER_TOKEN)) {
+    return page('Not authorized', 'Open this link from the unlocked dashboard.', 401);
+  }
+  const state = crypto.randomUUID();
+  await env.TOKENS.put('youtube-state:' + state, '1', { expirationTtl: 600 });
+  const auth = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  auth.search = new URLSearchParams({
+    client_id: env.YT_CLIENT_ID,
+    redirect_uri: url.origin + '/youtube/callback',
+    response_type: 'code',
+    scope: YT_SCOPE,
+    access_type: 'offline',
+    prompt: 'consent', // always return a refresh token
+    include_granted_scopes: 'false',
+    state,
+  }).toString();
+  return Response.redirect(auth.toString(), 302);
+}
+
+async function youtubeCallback(url, env) {
+  const problem = youtubeSetupError(env);
+  if (problem) return page('YouTube is not set up yet', problem, 500);
+  if (url.searchParams.get('error')) return page('YouTube login was cancelled', url.searchParams.get('error'), 400);
+  const state = url.searchParams.get('state') || '';
+  if (!state || !(await env.TOKENS.get('youtube-state:' + state))) {
+    return page('Login link expired', 'Start again from the dashboard.', 400);
+  }
+  await env.TOKENS.delete('youtube-state:' + state);
+  try {
+    const data = await googleToken(env, {
+      grant_type: 'authorization_code',
+      code: url.searchParams.get('code') || '',
+      redirect_uri: url.origin + '/youtube/callback',
+    });
+    if (!String(data.scope || '').split(' ').includes(YT_SCOPE)) {
+      return page('Upload permission missing', 'Google did not grant upload access. Try again and leave the YouTube box ticked.', 400);
+    }
+    if (!data.refresh_token) throw new Error('Google did not return a refresh token');
+    await env.TOKENS.put(YT_KV_KEY, JSON.stringify({ refresh_token: data.refresh_token }));
+    await cacheYoutubeAccess(env, data);
+  } catch (err) {
+    return page('YouTube login failed', err.message, 502);
+  }
+  return page('YouTube connected', 'The dashboard can now upload videos to YouTube as private. You can close this tab.');
+}
+
+async function googleToken(env, params) {
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.YT_CLIENT_ID, client_secret: env.YT_CLIENT_SECRET, ...params }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) {
+    const err = new Error(data.error_description || data.error || ('Google token request failed (HTTP ' + res.status + ')'));
+    if (data.error === 'invalid_grant') Object.assign(err, { status: 409, code: 'not_connected' });
+    throw err;
+  }
+  return data;
+}
+
+async function cacheYoutubeAccess(env, data) {
+  const access = { access_token: data.access_token, expires_at: Date.now() + (data.expires_in || 3600) * 1000 };
+  await env.TOKENS.put(YT_KV_KEY + ':access', JSON.stringify(access), { expirationTtl: Math.max(60, (data.expires_in || 3600) - 300) });
+  return access;
+}
+
+// Returns { access_token, expires_at } with at least ~5 minutes left.
+async function youtubeAccessToken(env) {
+  const problem = youtubeSetupError(env);
+  if (problem) throw Object.assign(new Error(problem), { status: 500 });
+  const login = JSON.parse((await env.TOKENS.get(YT_KV_KEY)) || 'null');
+  if (!login) throw Object.assign(new Error('YouTube is not connected yet'), { status: 409, code: 'not_connected' });
+  const cached = JSON.parse((await env.TOKENS.get(YT_KV_KEY + ':access')) || 'null');
+  if (cached && Date.now() < cached.expires_at - 5 * 60 * 1000) return cached;
+  try {
+    return await cacheYoutubeAccess(env, await googleToken(env, { grant_type: 'refresh_token', refresh_token: login.refresh_token }));
+  } catch (err) {
+    if (err.code === 'not_connected') {
+      await env.TOKENS.delete(YT_KV_KEY);
+      err.message = 'YouTube login expired or was revoked; connect again';
+    }
+    throw err;
+  }
+}
 
 /* ---------------------------------------------------------------- TikTok */
 

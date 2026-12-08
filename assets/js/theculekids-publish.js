@@ -40,13 +40,17 @@
     'spotify-description': { platform: 'spotify', label: 'description', max: 4000, rows: 6,
       make: function (d) { return d.description; } },
     'youtube-title': { platform: 'youtube', label: 'title', max: 100, rows: 1,
-      make: function (d) { return d.title; } },
+      make: function (d) { return d.title; },
+      check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'youtube-description': { platform: 'youtube', label: 'description', max: 5000, rows: 6,
-      make: function (d) { return join([d.description, d.hashtags]); } },
+      make: function (d) { return join([d.description, d.hashtags]); },
+      check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'shorts-title': { platform: 'youtube', name: 'YouTube Shorts', label: 'title', max: 100, rows: 1,
-      make: function (d) { return d.title; } },
+      make: function (d) { return d.title; },
+      check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'shorts-description': { platform: 'youtube', name: 'YouTube Shorts', label: 'description', max: 5000, rows: 4,
-      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); } },
+      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); },
+      check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'instagram-caption': { platform: 'instagram', label: 'caption', max: 2200, rows: 4,
       make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); },
       check: function (v) { return hashtagCount(v) > 30 ? 'Instagram allows at most 30 hashtags.' : null; } },
@@ -104,12 +108,14 @@
         ['Episode number', c.d.number], ['Season', c.d.season, 'none'], ['Explicit', c.d.explicit ? 'Yes' : 'No'],
       ]; }, art: 'square' },
     apple: { platform: 'apple', name: 'Apple Podcasts', how: 'Nothing to do. Apple reads Spotify’s feed, so the episode appears there a few hours after you publish the Spotify draft.' },
-    youtube: { platform: 'youtube', name: 'YouTube', how: 'Private upload. Once the Google sign-in is set up, this form will upload it as private for you to publish from YouTube Studio.',
+    youtube: { platform: 'youtube', name: 'YouTube', how: 'Uploads from here as a private video, with the thumbnail. Publish it from YouTube Studio when you are ready.',
+      upload: { title: 'youtube-title', description: 'youtube-description', thumbnail: 'youtube' },
       link: { label: 'YouTube Studio', url: 'https://studio.youtube.com/channel/UCUN7jzx84uSVdWouKNmOx5A/videos/upload' },
       steps: function (c) { return ['Upload ' + c.file + ' and paste the title and description.', 'Set the thumbnail.', 'Under Visibility, choose Private and save. Publish from Studio when you are ready.']; },
       rows: function (c) { return [['Title', c.text('youtube-title')], ['Description', c.text('youtube-description')]]; },
       art: 'youtube' },
-    shorts: { platform: 'youtube', name: 'YouTube Shorts', how: 'Private upload. Once the Google sign-in is set up, this form will upload it as private for you to publish from YouTube Studio.',
+    shorts: { platform: 'youtube', name: 'YouTube Shorts', how: 'Uploads from here as a private Short. Pick its cover frame in the YouTube app, then publish when you are ready.',
+      upload: { title: 'shorts-title', description: 'shorts-description' },
       link: { label: 'YouTube Studio', url: 'https://studio.youtube.com/channel/UCUN7jzx84uSVdWouKNmOx5A/videos/upload' },
       steps: function (c) { return ['Upload ' + c.file + ' and paste the title and description.', 'Under Visibility, choose Private and save.', 'To pick a cover frame, open the Short in the YouTube app. Publish when you are ready.']; },
       rows: function (c) { return [['Title', c.text('shorts-title')], ['Description', c.text('shorts-description')]]; } },
@@ -432,11 +438,259 @@
           dest.link ? el('a', { class: 'ck-studio', href: dest.link.url, target: '_blank', rel: 'noopener noreferrer', text: dest.link.label + ' ↗' }) : null,
         ]),
         el('p', { class: 'ck-dest-how', text: dest.how }),
-        dest.steps ? el('ol', { class: 'ck-kit-steps' }, dest.steps(ctx).map(function (s) { return el('li', { text: s }); })) : null,
-        rows.length ? el('div', { class: 'ck-kit-rows' }, rows.map(function (r) { return kitRow(r[0], r[1], r[2]); })) : null,
-        art ? el('p', { class: 'ck-dest-art' }, [art.name + ': ', S().images[art.id] ? S().images[art.id].file.name : el('span', { class: 'ck-opt', text: 'not chosen' })]) : null,
-      ]);
+        dest.upload ? youtubePanel(dest) : null,
+      ].concat(dest.upload
+        ? [el('details', { class: 'ck-details ck-manual' }, [el('summary', { text: 'Do it by hand instead' })].concat(manual(dest, ctx, rows, art)))]
+        : manual(dest, ctx, rows, art)));
     }).concat([missingNote(d)]));
+  }
+
+  function manual(dest, ctx, rows, art) {
+    return [
+      dest.steps ? el('ol', { class: 'ck-kit-steps' }, dest.steps(ctx).map(function (s) { return el('li', { text: s }); })) : null,
+      rows.length ? el('div', { class: 'ck-kit-rows' }, rows.map(function (r) { return kitRow(r[0], r[1], r[2]); })) : null,
+      art ? el('p', { class: 'ck-dest-art' }, [art.name + ': ', S().images[art.id] ? S().images[art.id].file.name : el('span', { class: 'ck-opt', text: 'not chosen' })]) : null,
+    ];
+  }
+
+  /* ------------------------------------------------------ YouTube upload */
+  // The Worker holds the Google login and hands out short-lived upload-only
+  // tokens; the browser sends the video straight to YouTube with a resumable
+  // upload, so large episode files never pass through the Worker.
+
+  var YT_UPLOAD = 'https://www.googleapis.com/upload/youtube/v3/';
+
+  function worker() {
+    try {
+      var saved = JSON.parse(sessionStorage.getItem('ck-secrets'));
+      var sec = saved && saved.secrets;
+      if (sec && sec.workerUrl && sec.workerToken) return { url: sec.workerUrl.replace(/\/$/, ''), token: sec.workerToken };
+    } catch (e) {}
+    return null;
+  }
+
+  function ytToken() {
+    var w = worker();
+    return fetch(w.url + '/youtube/token', { headers: { Authorization: 'Bearer ' + w.token } }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        if (res.ok && body.access_token) return body.access_token;
+        var err = new Error((body.error && body.error.message) || ('Worker error (HTTP ' + res.status + ')'));
+        err.code = body.error && body.error.code;
+        throw err;
+      });
+    });
+  }
+
+  function googleError(xhrOrBody, fallback) {
+    var body = xhrOrBody;
+    if (xhrOrBody && typeof xhrOrBody.responseText === 'string') {
+      try { body = JSON.parse(xhrOrBody.responseText); } catch (e) { body = null; }
+    }
+    var e = body && body.error;
+    var reason = e && e.errors && e.errors[0] && e.errors[0].reason;
+    var msg = (e && e.message) || fallback;
+    if (reason === 'quotaExceeded') msg = 'YouTube\u2019s daily upload quota for this app is used up. Try again tomorrow.';
+    if (reason === 'uploadLimitExceeded') msg = 'This channel has hit YouTube\u2019s upload limit for now. Try again later.';
+    return new Error(msg);
+  }
+
+  // Send `file` (from `offset`) to a resumable session. Resolves with the video resource.
+  function ytSend(job, token, offset) {
+    return new Promise(function (resolve, reject) {
+      var file = job.file;
+      var xhr = new XMLHttpRequest();
+      job.xhr = xhr;
+      xhr.open('PUT', job.session);
+      xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+      xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+      if (offset) xhr.setRequestHeader('Content-Range', 'bytes ' + offset + '-' + (file.size - 1) + '/' + file.size);
+      xhr.upload.onprogress = function (e) { job.sent = offset + e.loaded; updateYt(); };
+      xhr.onload = function () {
+        if (xhr.status === 200 || xhr.status === 201) {
+          try { resolve(JSON.parse(xhr.responseText)); } catch (e) { reject(new Error('YouTube sent an unreadable reply.')); }
+        } else reject(Object.assign(googleError(xhr, 'Upload failed (HTTP ' + xhr.status + ').'), { resumable: xhr.status >= 500 || xhr.status === 308 }));
+      };
+      xhr.onerror = function () { reject(Object.assign(new Error('The connection dropped.'), { resumable: true })); };
+      xhr.onabort = function () { reject(Object.assign(new Error('Upload stopped.'), { resumable: true, aborted: true })); };
+      xhr.send(offset ? file.slice(offset) : file);
+    });
+  }
+
+  // Ask the session how much YouTube already has. Resolves with the next byte offset, or the finished video.
+  function ytProbe(job, token) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('PUT', job.session);
+      xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+      xhr.setRequestHeader('Content-Range', 'bytes */' + job.file.size);
+      xhr.onload = function () {
+        if (xhr.status === 200 || xhr.status === 201) return resolve({ video: JSON.parse(xhr.responseText) });
+        if (xhr.status === 308) {
+          var m = /bytes=0-(\d+)/.exec(xhr.getResponseHeader('Range') || '');
+          return resolve({ offset: m ? +m[1] + 1 : 0 });
+        }
+        reject(googleError(xhr, 'The upload session ended (HTTP ' + xhr.status + '). Start the upload again.'));
+      };
+      xhr.onerror = function () { reject(new Error('Still offline. Check the connection and resume.')); };
+      xhr.send();
+    });
+  }
+
+  function ytStart(dest) {
+    var st = S(), up = dest.upload;
+    var file = st.media && st.media.file;
+    var job = st.yt = { state: 'starting', file: file, sent: 0, title: textValue(up.title) };
+    updateYt();
+    var token;
+    ytToken().then(function (t) {
+      token = t;
+      var meta = {
+        snippet: { title: textValue(up.title).trim(), description: textValue(up.description), categoryId: '22' },
+        status: { privacyStatus: 'private', selfDeclaredMadeForKids: false },
+      };
+      return fetch(YT_UPLOAD + 'videos?uploadType=resumable&part=snippet,status', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Length': String(file.size),
+          'X-Upload-Content-Type': file.type || 'video/*',
+        },
+        body: JSON.stringify(meta),
+      });
+    }).then(function (res) {
+      if (!res.ok) return res.json().catch(function () { return null; }).then(function (b) { throw googleError(b, 'YouTube refused the upload (HTTP ' + res.status + ').'); });
+      job.session = res.headers.get('Location');
+      if (!job.session) throw new Error('YouTube did not start an upload session.');
+      job.state = 'uploading';
+      updateYt();
+      return ytSend(job, token, 0);
+    }).then(function (video) { ytFinish(job, video, up); }, function (err) { ytFail(job, err); });
+  }
+
+  function ytResume() {
+    var job = S().yt;
+    if (!job || !job.session) return;
+    job.state = 'uploading'; job.error = null;
+    updateYt();
+    var token;
+    ytToken().then(function (t) { token = t; return ytProbe(job, token); }).then(function (r) {
+      if (r.video) return r.video;
+      job.sent = r.offset;
+      return ytSend(job, token, r.offset);
+    }).then(function (video) { ytFinish(job, video, DESTS[mode === 'episode' ? 'youtube' : 'shorts'].upload); },
+      function (err) { ytFail(job, err); });
+  }
+
+  function ytFail(job, err) {
+    job.state = 'error';
+    job.error = err.message;
+    job.notConnected = err.code === 'not_connected';
+    job.resumable = !!(err.resumable && job.session);
+    updateYt();
+  }
+
+  function ytFinish(job, video, up) {
+    job.videoId = video.id;
+    job.sent = job.file.size;
+    var thumb = up.thumbnail && S().images[up.thumbnail];
+    if (!thumb) { job.state = 'done'; updateYt(); return; }
+    job.state = 'thumbnail';
+    updateYt();
+    ytToken().then(function (token) {
+      return fetch(YT_UPLOAD + 'thumbnails/set?videoId=' + encodeURIComponent(video.id), {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': thumb.file.type },
+        body: thumb.file,
+      });
+    }).then(function (res) {
+      if (res.ok) return;
+      return res.json().catch(function () { return null; }).then(function (b) {
+        var reason = b && b.error && b.error.errors && b.error.errors[0] && b.error.errors[0].reason;
+        throw reason === 'forbidden'
+          ? new Error('YouTube only allows custom thumbnails on verified channels. Verify the channel at youtube.com/verify, then set it in Studio.')
+          : googleError(b, 'The thumbnail didn\u2019t upload (HTTP ' + res.status + ').');
+      });
+    }).then(function () { job.state = 'done'; updateYt(); }, function (err) {
+      job.state = 'done'; job.thumbError = err.message; updateYt();
+    });
+  }
+
+  function ytProblems(dest) {
+    var st = S(), up = dest.upload, out = [];
+    if (!st.media) out.push('Choose the video file above.');
+    else if (st.media.isAudio) out.push('YouTube needs a video file.');
+    else if (!st.media.file) out.push('Choose the video file again (files aren\u2019t kept after a reload).');
+    var title = textValue(up.title).trim();
+    if (!title) out.push('Add a title.');
+    [up.title, up.description].forEach(function (id) {
+      var v = textValue(id), t = TEXTS[id];
+      if (len(v) > t.max || (t.check && t.check(v))) out.push('Fix the ' + (t.name || 'YouTube') + ' ' + t.label + ' above.');
+    });
+    return out;
+  }
+
+  var ytDest = null;
+  function youtubePanel(dest) {
+    ytDest = dest;
+    var box = el('div', { class: 'ck-upload-box', id: 'pub-yt' });
+    paintYt(box, dest);
+    return box;
+  }
+  function updateYt() {
+    var box = $('pub-yt');
+    if (box && ytDest) paintYt(box, ytDest);
+  }
+
+  function paintYt(box, dest) {
+    var w = worker();
+    var job = S().yt;
+    var kids = [];
+    if (!w) {
+      kids.push(el('p', { class: 'ck-msg', text: 'The dashboard\u2019s Worker isn\u2019t set up in this vault, so uploads aren\u2019t available. Use the steps below.' }));
+    } else if (job && (job.state === 'starting' || job.state === 'uploading')) {
+      var pct = job.file.size ? Math.floor(job.sent / job.file.size * 100) : 0;
+      kids.push(
+        el('div', { class: 'ck-progress' }, el('div', { class: 'ck-progress-bar', style: 'width:' + pct + '%' })),
+        el('p', { class: 'ck-msg', text: job.state === 'starting' ? 'Starting the upload\u2026' :
+          'Uploading ' + job.file.name + ': ' + pct + '% (' + bytes(job.sent) + ' of ' + bytes(job.file.size) + '). Keep this tab open.' })
+      );
+      var stop = el('button', { type: 'button', class: 'ck-btn ck-btn-quiet', text: 'Pause' });
+      stop.addEventListener('click', function () { if (job.xhr) job.xhr.abort(); });
+      if (job.state === 'uploading') kids.push(stop);
+    } else if (job && job.state === 'thumbnail') {
+      kids.push(el('p', { class: 'ck-msg', text: 'Video uploaded. Adding the thumbnail\u2026' }));
+    } else if (job && job.state === 'done') {
+      kids.push(
+        el('p', { class: 'ck-upload-ok' }, ['Uploaded as private: \u201c' + job.title + '\u201d. ',
+          el('a', { href: 'https://studio.youtube.com/video/' + encodeURIComponent(job.videoId) + '/edit', target: '_blank', rel: 'noopener noreferrer', text: 'Open in YouTube Studio \u2197' })]),
+        job.thumbError ? el('p', { class: 'ck-art-issues', text: job.thumbError }) : null,
+        el('p', { class: 'ck-msg', text: 'YouTube takes a few minutes to process it. Publish from Studio when you are ready.' })
+      );
+      var again = el('button', { type: 'button', class: 'ck-link', text: 'Upload another copy' });
+      again.addEventListener('click', function () { S().yt = null; updateYt(); });
+      kids.push(again);
+    } else {
+      if (job && job.state === 'error') {
+        kids.push(el('p', { class: 'ck-art-issues', text: job.error }));
+        if (job.notConnected) {
+          kids.push(el('a', { class: 'ck-btn', href: w.url + '/youtube/login?key=' + encodeURIComponent(w.token), target: '_blank', rel: 'noopener', text: 'Connect YouTube' }),
+            el('p', { class: 'ck-msg', text: 'Sign in as the channel\u2019s Google account, then come back and press Upload again.' }));
+        }
+        if (job.resumable) {
+          var resume = el('button', { type: 'button', class: 'ck-btn', text: 'Resume upload (' + Math.floor(job.sent / job.file.size * 100) + '% done)' });
+          resume.addEventListener('click', ytResume);
+          kids.push(resume);
+        }
+      }
+      var problems = ytProblems(dest);
+      var go = el('button', { type: 'button', class: job && job.resumable ? 'ck-btn ck-btn-quiet' : 'ck-btn',
+        text: (job && job.resumable ? 'Start over: ' : '') + 'Upload to YouTube as private', disabled: problems.length > 0 });
+      go.addEventListener('click', function () { ytStart(dest); });
+      kids.push(el('div', { class: 'ck-actions' }, go));
+      if (problems.length) kids.push(el('ul', { class: 'ck-upload-todo' }, problems.map(function (t) { return el('li', { text: t }); })));
+    }
+    box.replaceChildren.apply(box, kids.filter(Boolean));
   }
 
   function kitRow(label, value, empty) {
@@ -510,7 +764,7 @@
       if (!f) return;
       var st = S();
       $('pub-media-name').textContent = 'Reading ' + f.name + '…';
-      readMedia(f).then(function (m) { st.media = m; if (st === S()) { renderMedia(); renderDests(); } });
+      readMedia(f).then(function (m) { m.file = f; st.media = m; if (st === S()) { renderMedia(); renderDests(); } });
     });
 
     $('pub-clear').addEventListener('click', function () {
