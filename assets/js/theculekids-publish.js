@@ -244,32 +244,40 @@
   // Built-in defaults, taken from the show's past posts. A browser that has
   // saved its own template uses that instead; "Reset to defaults" goes back.
   // [CHANGE: ...] marks the parts that differ on every post.
-  var SEP = '\u2014\u2014';
+  var SEP = '——';
+  var BOILERPLATE = [
+    SEP,
+    'Follow the five of us as we build a life, a home and a future together on our own terms in The Polycule, a new unscripted docuseries coming exclusively to WOW Presents Plus.\n' +
+    '#ThePolycule starring @theculekids, coming soon to @wowpresentsplus.',
+    SEP,
+    '[CHANGE: chapters, one per line, like 0:00 Intro]',
+    SEP,
+    'ABOUT THE CULE KIDS',
+    'We’re the Cule Kids, a 5-person polycule based in the SF Bay Area, consisting of Eric, Michael, Milty, JC, and JJ. In this podcast, we hope to share with you our experiences and thoughts, and give a window into what it’s like being gaysian, poly, and just generally human. We’ll answer questions that we have gotten about our relationship, and chat about topics that we think we are able to give interesting perspectives on. New episodes every so often! Subscribe to the show here on Youtube, or check out our Instagram and TikTok accounts @theculekids for other cute (and maybe spicy?) content.',
+    'Leave comments down below or send us messages about anything you would like us to cover. With five sets of eyes, we promise we read everything!',
+    SEP,
+    'FOLLOW THE CULE!',
+    '“The Cule Kids” Instagram: https://www.instagram.com/theculekids/\n' +
+    '“The Cule Kids” TikTok: @theculekids  https://www.tiktok.com/@theculekids\n' +
+    'Eric: https://www.instagram.com/ericwongpokemon/\n' +
+    'Michael: https://www.instagram.com/limichaelc/\n' +
+    'Milty: https://www.instagram.com/mixofmilty/\n' +
+    'JC: https://www.instagram.com/jcislobster/\n' +
+    'JJ: https://www.instagram.com/stlbreadho/',
+    SEP,
+    'Animations by:',
+    'https://www.instagram.com/mixofmiltyart\nhttps://www.instagram.com/bdumotion',
+  ];
   var DEFAULTS = {
     episode: {
       'tpl-title': '[CHANGE: episode title] - The Cule Kids Podcast Ep {number}',
-      'tpl-description': [
-        '[CHANGE: episode summary]',
-        SEP,
-        'ABOUT THE CULE KIDS',
-        'We\u2019re the Cule Kids, a 5-person polycule based in the SF Bay Area, consisting of Eric, Michael, Milty, JC, and JJ. [CHANGE: rest of the About paragraph, the same on every episode]',
-        SEP,
-        'FOLLOW THE CULE!',
-        '\u201cThe Cule Kids\u201d Instagram: https://www.instagram.com/theculekids/\n' +
-        '\u201cThe Cule Kids\u201d TikTok: @theculekids https://www.tiktok.com/@theculekids\n' +
-        'Eric: https://www.instagram.com/ericwongpokemon/\n' +
-        'Michael: https://www.instagram.com/limichaelc/\n' +
-        'Milty: https://www.instagram.com/mixofmilty/\n' +
-        'JC: https://www.instagram.com/jcislobster/\n' +
-        'JJ: https://www.instagram.com/stlbreadho/',
-        'Animations by https://www.instagram.com/mixofmiltyart and https://www.instagram.com/bdumotion',
-      ].join('\n\n'),
+      'tpl-description': ['[CHANGE: episode summary]'].concat(BOILERPLATE).join('\n\n'),
       'tpl-hashtags': '',
       'tpl-explicit': false,
     },
     short: {
       'tpl-title': '[CHANGE: title]',
-      'tpl-description': '[CHANGE: caption]',
+      'tpl-description': ['[CHANGE: caption]'].concat(BOILERPLATE).join('\n\n'),
       'tpl-hashtags': '',
     },
   };
