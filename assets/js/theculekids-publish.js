@@ -1,0 +1,537 @@
+/* The Cule Kids: "New post" form (/theculekids, behind the dashboard password).
+ *
+ * Two kinds of post, each with its own fields, checks, artwork and platforms:
+ *   - Full episode: Spotify (Apple Podcasts reads Spotify's RSS feed) and YouTube.
+ *   - Short video: YouTube Shorts, Instagram Reels and TikTok.
+ *
+ * Everything lands as a draft or private upload; nothing here makes a post
+ * public. This phase uploads nothing itself: it checks artwork and files
+ * against each platform's rules, prepares text, and gives draft steps.
+ *
+ * Everything runs in this browser. Text fields are kept as a draft in
+ * localStorage (one per kind) so a reload doesn't lose them; images and video
+ * are never uploaded or stored.
+ */
+(function () {
+  'use strict';
+
+  var DRAFT_PREFIX = 'ck-post-draft-';
+  var MODE_KEY = 'ck-post-mode';
+
+  /* ------------------------------------------------- platform rules */
+  // Sizes and limits from each platform's docs (checked Dec 2026).
+
+  // `ratio` is width / height; `minW`/`maxW` are pixel widths; `types` are accepted formats.
+  var ART = {
+    square: { id: 'square', name: 'Spotify & Apple cover', note: 'Square, 1400 to 3000 px, JPG or PNG.',
+      ratio: 1, minW: 1400, maxW: 3000, types: ['image/jpeg', 'image/png'], typeNames: 'JPG or PNG' },
+    youtube: { id: 'youtube', name: 'YouTube thumbnail', note: '16:9, 1280 × 720 recommended, under 2 MB, JPG or PNG.',
+      ratio: 16 / 9, minW: 640, maxBytes: 2 * 1024 * 1024, types: ['image/jpeg', 'image/png', 'image/gif', 'image/bmp'], typeNames: 'JPG, PNG, GIF or BMP' },
+    vertical: { id: 'vertical', name: 'Reels & TikTok cover', note: 'Optional. 9:16, 1080 × 1920 recommended, JPG under 8 MB. Without one, each platform uses a frame from the video. YouTube Shorts covers are picked in the YouTube app.',
+      ratio: 9 / 16, minW: 540, maxBytes: 8 * 1024 * 1024, types: ['image/jpeg'], typeNames: 'JPG' },
+  };
+
+
+  function fullEpisodeLine(d) { return d.number ? 'Full episode: Ep ' + d.number + ' of The Cule Kids, on Spotify, Apple Podcasts and YouTube.' : ''; }
+
+  var TEXTS = {
+    'spotify-title': { platform: 'spotify', label: 'title', max: 200, rows: 1,
+      make: function (d) { return d.title; } },
+    'spotify-description': { platform: 'spotify', label: 'description', max: 4000, rows: 6,
+      make: function (d) { return d.description; } },
+    'youtube-title': { platform: 'youtube', label: 'title', max: 100, rows: 1,
+      make: function (d) { return d.title; } },
+    'youtube-description': { platform: 'youtube', label: 'description', max: 5000, rows: 6,
+      make: function (d) { return join([d.description, d.hashtags]); } },
+    'shorts-title': { platform: 'youtube', name: 'YouTube Shorts', label: 'title', max: 100, rows: 1,
+      make: function (d) { return d.title; } },
+    'shorts-description': { platform: 'youtube', name: 'YouTube Shorts', label: 'description', max: 5000, rows: 4,
+      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); } },
+    'instagram-caption': { platform: 'instagram', label: 'caption', max: 2200, rows: 4,
+      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); },
+      check: function (v) { return hashtagCount(v) > 30 ? 'Instagram allows at most 30 hashtags.' : null; } },
+    'tiktok-caption': { platform: 'tiktok', label: 'caption', max: 2200, rows: 4,
+      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); } },
+  };
+
+  function isLandscape(m) { return m.width && m.height && m.width > m.height; }
+
+  var MEDIA_RULES = {
+    spotify: { platform: 'spotify', name: 'Spotify', check: function (m) {
+      return ok(m.isAudio ? 'Audio episode. Fits.' : 'Video episode. Spotify for Creators takes the video directly.');
+    } },
+    youtube: { platform: 'youtube', name: 'YouTube', check: function (m) {
+      if (m.isAudio) return warn('YouTube needs a video file. Skip YouTube or export a video version.');
+      if (!isLandscape(m) && m.duration <= 180) return warn('Vertical or square and under 3 minutes, so YouTube would post it as a Short. Use a 16:9 export for the full episode.');
+      if (m.duration > 15 * 60) return ok('Over 15 minutes, which needs a verified YouTube account (yours likely is).');
+      return ok('Fits.');
+    } },
+    shorts: { platform: 'youtube', name: 'YouTube Shorts', check: function (m) {
+      if (m.isAudio) return warn('Shorts need a video file.');
+      if (isLandscape(m)) return warn('Landscape, so YouTube would post it as a regular video, not a Short. Export it vertical (9:16) or square.');
+      if (m.duration > 180) return warn('Over 3 minutes, so YouTube would post it as a regular video, not a Short.');
+      return ok('Fits as a Short.');
+    } },
+    reels: { platform: 'instagram', name: 'Instagram Reels', check: function (m) {
+      if (m.isAudio) return warn('Reels need a video file.');
+      var issues = [];
+      if (m.duration > 15 * 60) issues.push('over the 15 minute limit');
+      if (m.duration < 3) issues.push('under the 3 second minimum');
+      if (m.size > 300 * 1024 * 1024) issues.push('over the 300 MB limit');
+      if (issues.length) return warn('Too long or large for a Reel (' + issues.join(', ') + ').');
+      if (m.width && m.width > 1920) return warn('Wider than 1920 px, which Instagram rejects. Export at 1080 × 1920.');
+      if (isLandscape(m)) return warn('Fits, but it is landscape. Reels are 9:16, so it will show with bars.');
+      return ok('Fits.');
+    } },
+    tiktok: { platform: 'tiktok', name: 'TikTok', check: function (m) {
+      if (m.isAudio) return warn('TikTok needs a video file.');
+      if (m.duration > 60 * 60) return warn('Over 60 minutes, the most TikTok accepts.');
+      if (m.duration > 10 * 60) return warn('Over 10 minutes. TikTok allows up to 60 on most accounts, but short clips do far better.');
+      if (isLandscape(m)) return warn('Fits, but it is landscape. TikTok is 9:16, so it will show with bars.');
+      return ok('Fits.');
+    } },
+  };
+
+  /* Draft destinations. `how` says how it lands as a draft; `steps` is what to
+     do until automatic uploads are set up; `texts` and `art` are shown with
+     copy and download buttons. */
+  var DESTS = {
+    spotify: { platform: 'spotify', name: 'Spotify', how: 'Draft in Spotify for Creators. Spotify has no upload API, so this one is always by hand.',
+      link: { label: 'Spotify for Creators', url: 'https://creators.spotify.com/' },
+      steps: function (c) { return ['Start a new episode and upload ' + c.file + '.', 'Paste the details below and set the cover image.', 'Save it as a draft. Publish when you are ready.']; },
+      rows: function (c) { return [
+        ['Title', c.text('spotify-title')], ['Description', c.text('spotify-description')],
+        ['Episode number', c.d.number], ['Season', c.d.season, 'none'], ['Explicit', c.d.explicit ? 'Yes' : 'No'],
+      ]; }, art: 'square' },
+    apple: { platform: 'apple', name: 'Apple Podcasts', how: 'Nothing to do. Apple reads Spotify’s feed, so the episode appears there a few hours after you publish the Spotify draft.' },
+    youtube: { platform: 'youtube', name: 'YouTube', how: 'Private upload. Once the Google sign-in is set up, this form will upload it as private for you to publish from YouTube Studio.',
+      link: { label: 'YouTube Studio', url: 'https://studio.youtube.com/channel/UCUN7jzx84uSVdWouKNmOx5A/videos/upload' },
+      steps: function (c) { return ['Upload ' + c.file + ' and paste the title and description.', 'Set the thumbnail.', 'Under Visibility, choose Private and save. Publish from Studio when you are ready.']; },
+      rows: function (c) { return [['Title', c.text('youtube-title')], ['Description', c.text('youtube-description')]]; },
+      art: 'youtube' },
+    shorts: { platform: 'youtube', name: 'YouTube Shorts', how: 'Private upload. Once the Google sign-in is set up, this form will upload it as private for you to publish from YouTube Studio.',
+      link: { label: 'YouTube Studio', url: 'https://studio.youtube.com/channel/UCUN7jzx84uSVdWouKNmOx5A/videos/upload' },
+      steps: function (c) { return ['Upload ' + c.file + ' and paste the title and description.', 'Under Visibility, choose Private and save.', 'To pick a cover frame, open the Short in the YouTube app. Publish when you are ready.']; },
+      rows: function (c) { return [['Title', c.text('shorts-title')], ['Description', c.text('shorts-description')]]; } },
+    instagram: { platform: 'instagram', name: 'Instagram Reels', how: 'Saved as a draft from your phone. Instagram’s API can only publish, not save drafts, so this step stays by hand.',
+      link: { label: 'Instagram', url: 'https://www.instagram.com/' },
+      steps: function (c) { return ['Get ' + c.file + ' and the cover image onto your phone (AirDrop works).', 'In Instagram, start a new Reel, add the video, paste the caption, and set the cover from your photos.', 'Go back and choose Save draft. Publish from Drafts when you are ready.']; },
+      rows: function (c) { return [['Caption', c.text('instagram-caption')]]; }, art: 'vertical' },
+    tiktok: { platform: 'tiktok', name: 'TikTok', how: 'Draft in your TikTok inbox. Once the TikTok upload permission is set up, this form will send it there, and you finish posting in the app.',
+      link: { label: 'TikTok Studio', url: 'https://www.tiktok.com/tiktokstudio/upload' },
+      steps: function (c) { return ['Upload ' + c.file + ' and paste the caption.', 'Set the cover image.', 'Choose Save draft (in the app) or Save as draft (on the web). Post when you are ready.']; },
+      rows: function (c) { return [['Caption', c.text('tiktok-caption')]]; }, art: 'vertical' },
+  };
+
+  var MODES = {
+    episode: {
+      intro: 'Fill this in once. You get artwork sized for each platform, text checked against each platform’s limits, and the steps to save it as a draft on Spotify and YouTube. Apple Podcasts follows Spotify. Your text is kept as a draft in this browser only; images and video never leave your computer.',
+      art: ['square', 'youtube'],
+      texts: ['spotify-title', 'spotify-description', 'youtube-title', 'youtube-description'],
+      media: ['spotify', 'youtube'],
+      dests: ['spotify', 'apple', 'youtube'],
+    },
+    short: {
+      intro: 'For clips and trailers. They go to YouTube Shorts, Instagram Reels and TikTok, not Spotify. Your text is kept as a draft in this browser only; images and video never leave your computer.',
+      art: ['vertical'],
+      texts: ['shorts-title', 'shorts-description', 'instagram-caption', 'tiktok-caption'],
+      media: ['shorts', 'reels', 'tiktok'],
+      dests: ['shorts', 'instagram', 'tiktok'],
+    },
+  };
+
+  var PLATFORM_NAMES = { spotify: 'Spotify', youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok', apple: 'Apple Podcasts' };
+  var FIELD_IDS = ['pub-number', 'pub-season', 'pub-title', 'pub-description', 'pub-hashtags', 'pub-explicit'];
+
+  /* ------------------------------------------------------------ helpers */
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === 'text') node.textContent = v;
+      else if (k === 'class') node.className = v;
+      else node.setAttribute(k, v === true ? '' : v);
+    });
+    [].concat(children || []).forEach(function (c) {
+      if (c == null || c === false) return;
+      node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return node;
+  }
+  function $(id) { return document.getElementById(id); }
+  function fill(host, nodes) { host.replaceChildren.apply(host, nodes.filter(Boolean)); }
+  function join(parts) { return parts.map(function (p) { return (p || '').trim(); }).filter(Boolean).join('\n\n'); }
+  function hashtagCount(s) { return ((s || '').match(/(^|\s)#[^\s#]+/g) || []).length; }
+  function ok(text) { return { level: 'ok', text: text }; }
+  function warn(text) { return { level: 'warn', text: text }; }
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function bytes(n) {
+    if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+    if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
+  function clock(sec) {
+    sec = Math.round(sec || 0);
+    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+  }
+  // Text length the way the platforms count it (characters, not UTF-16 units).
+  function len(s) { return Array.from(s || '').length; }
+
+  function copyText(text, button) {
+    var done = function () {
+      var was = button.textContent;
+      button.textContent = 'Copied';
+      setTimeout(function () { button.textContent = was; }, 1200);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text); done(); });
+    } else { fallbackCopy(text); done(); }
+  }
+  function fallbackCopy(text) {
+    var ta = el('textarea', { class: 'visually-hidden' });
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+  }
+
+  /* ------------------------------------------------------------- state */
+
+  function freshState() {
+    return { fields: {}, overrides: {}, images: {}, media: null };
+  }
+  var mode = 'episode';
+  var states = { episode: freshState(), short: freshState() };
+  function S() { return states[mode]; }
+  function M() { return MODES[mode]; }
+
+  function shared() {
+    return {
+      number: $('pub-number').value.trim(),
+      season: mode === 'episode' ? $('pub-season').value.trim() : '',
+      title: $('pub-title').value,
+      description: $('pub-description').value,
+      hashtags: $('pub-hashtags').value,
+      explicit: mode === 'episode' && $('pub-explicit').checked,
+    };
+  }
+  function textValue(id) { return has(S().overrides, id) ? S().overrides[id] : TEXTS[id].make(shared()); }
+
+  /* ------------------------------------------------------------- draft */
+
+  function readFields() {
+    var f = {};
+    FIELD_IDS.forEach(function (id) { var n = $(id); f[id] = n.type === 'checkbox' ? n.checked : n.value; });
+    return f;
+  }
+  function writeFields(f) {
+    FIELD_IDS.forEach(function (id) {
+      var n = $(id);
+      if (n.type === 'checkbox') n.checked = !!f[id]; else n.value = f[id] || '';
+    });
+  }
+
+  var saveTimer = null;
+  function saveDraft() {
+    S().fields = readFields();
+    var m = mode, st = S();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      try {
+        localStorage.setItem(DRAFT_PREFIX + m, JSON.stringify({ fields: st.fields, overrides: st.overrides }));
+        $('pub-saved').textContent = 'Draft saved in this browser.';
+      } catch (e) { $('pub-saved').textContent = "Couldn't save the draft in this browser."; }
+    }, 400);
+  }
+  function loadDrafts() {
+    Object.keys(states).forEach(function (m) {
+      var d;
+      try { d = JSON.parse(localStorage.getItem(DRAFT_PREFIX + m)); } catch (e) { d = null; }
+      if (!d) return;
+      var st = states[m];
+      st.fields = d.fields || {};
+      st.overrides = d.overrides || {};
+      st.restored = true;
+    });
+  }
+
+  /* ------------------------------------------------------------- media */
+
+  function readMedia(file) {
+    var url = URL.createObjectURL(file);
+    var isAudio = /^audio\//.test(file.type) || /\.(mp3|m4a|wav|aac|flac|ogg)$/i.test(file.name);
+    var tag = document.createElement(isAudio ? 'audio' : 'video');
+    tag.preload = 'metadata';
+    return new Promise(function (resolve) {
+      var finish = function (meta) { URL.revokeObjectURL(url); resolve(meta); };
+      tag.onloadedmetadata = function () {
+        finish({ name: file.name, size: file.size, duration: tag.duration, isAudio: isAudio || !tag.videoWidth,
+                 width: tag.videoWidth || 0, height: tag.videoHeight || 0 });
+      };
+      tag.onerror = function () {
+        finish({ name: file.name, size: file.size, duration: 0, isAudio: isAudio, width: 0, height: 0, unreadable: true });
+      };
+      tag.src = url;
+    });
+  }
+
+  function renderMedia() {
+    var host = $('pub-media-report');
+    host.replaceChildren();
+    var m = S().media;
+    if (!m) { $('pub-media-name').textContent = 'No file chosen'; return; }
+    var facts = [bytes(m.size)];
+    if (m.duration) facts.push(clock(m.duration));
+    if (m.width) facts.push(m.width + ' × ' + m.height);
+    facts.push(m.isAudio ? 'audio' : 'video');
+    $('pub-media-name').textContent = m.name + ' · ' + facts.join(' · ');
+    if (m.unreadable) {
+      host.appendChild(el('p', { class: 'ck-msg', text: "This browser couldn't read the file's length or size, so the checks are skipped. It may still upload fine." }));
+      return;
+    }
+    host.appendChild(el('ul', { class: 'ck-checks' }, M().media.map(function (k) {
+      var r = MEDIA_RULES[k], res = r.check(m);
+      return el('li', { class: 'is-' + res.level, 'data-platform': r.platform }, [
+        el('span', { class: 'ck-tag', text: r.name }),
+        el('span', { text: res.text }),
+      ]);
+    })));
+  }
+
+  /* --------------------------------------------------------------- art */
+
+  function loadImage(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("Couldn't read that image.")); };
+      img.src = url;
+    });
+  }
+
+  // Check an image against a platform's rules. Returns a list of warnings.
+  function checkImage(a, file, img) {
+    var w = img.naturalWidth, h = img.naturalHeight, issues = [];
+    if (a.types && a.types.indexOf(file.type) < 0) issues.push('Needs ' + a.typeNames + '.');
+    if (Math.abs(w / h - a.ratio) > 0.02) {
+      issues.push('Should be ' + (a.ratio === 1 ? 'square' : a.ratio > 1 ? '16:9' : '9:16') + ', or the platform may crop it.');
+    }
+    if (a.minW && w < a.minW) issues.push('At least ' + a.minW + ' px wide.');
+    if (a.maxW && w > a.maxW) issues.push('At most ' + a.maxW + ' px wide.');
+    if (a.maxBytes && file.size > a.maxBytes) issues.push('Must be under ' + bytes(a.maxBytes) + '.');
+    return issues;
+  }
+
+  function renderArts() {
+    fill($('pub-arts'), M().art.map(function (key) {
+      var a = ART[key];
+      var pick = S().images[a.id];
+      var inputId = 'pub-art-' + a.id;
+      var input = el('input', { type: 'file', accept: a.types.join(','), class: 'visually-hidden', id: inputId });
+      input.addEventListener('change', function () {
+        var f = input.files[0];
+        if (!f) return;
+        var st = S();
+        loadImage(f).then(function (img) {
+          st.images[a.id] = { file: f, img: img, issues: checkImage(a, f, img) };
+        }, function (err) {
+          st.images[a.id] = { file: f, img: null, issues: [err.message] };
+        }).then(function () { if (st === S()) { renderArts(); renderDests(); } });
+      });
+      var status = pick
+        ? (pick.issues.length
+            ? el('ul', { class: 'ck-art-issues' }, pick.issues.map(function (t) { return el('li', { text: t }); }))
+            : el('p', { class: 'ck-art-ok', text: 'Fits.' }))
+        : null;
+      var remove = pick ? el('button', { type: 'button', class: 'ck-link', text: 'Remove' }) : null;
+      if (remove) remove.addEventListener('click', function () { delete S().images[a.id]; renderArts(); renderDests(); });
+      return el('div', { class: 'ck-art' + (a.ratio < 1 ? ' is-tall' : '') }, [
+        el('div', { class: 'ck-art-thumb', style: 'aspect-ratio:' + a.ratio }, pick && pick.img ? el('img', { src: pick.img.src, alt: '' }) : null),
+        el('div', { class: 'ck-art-body' }, [
+          el('strong', { text: a.name }),
+          el('span', { class: 'ck-sub', text: a.note }),
+          el('div', { class: 'ck-drop' }, [
+            el('label', { class: 'ck-btn' + (pick ? ' ck-btn-quiet' : ''), for: inputId, text: pick ? 'Change' : 'Choose image' }),
+            input,
+            pick ? el('span', { class: 'ck-drop-name', text: pick.file.name + (pick.img ? ' · ' + pick.img.naturalWidth + ' × ' + pick.img.naturalHeight : '') + ' · ' + bytes(pick.file.size) }) : null,
+            remove,
+          ]),
+          status,
+        ]),
+      ]);
+    }));
+  }
+
+  /* -------------------------------------------------------------- text */
+
+  var textNodes = {};
+  function renderTexts() {
+    textNodes = {};
+    fill($('pub-texts'), M().texts.map(function (id) {
+      var t = TEXTS[id];
+      var inputId = 'pub-t-' + id;
+      var input = t.rows > 1 ? el('textarea', { id: inputId, rows: t.rows }) : el('input', { id: inputId, type: 'text' });
+      var count = el('span', { class: 'ck-count' });
+      var note = el('span', { class: 'ck-count-note' });
+      var reset = el('button', { type: 'button', class: 'ck-link', text: 'Reset' });
+      var copy = el('button', { type: 'button', class: 'ck-link', text: 'Copy' });
+      input.addEventListener('input', function () {
+        S().overrides[id] = input.value;
+        refreshText(id); renderDests(); saveDraft();
+      });
+      reset.addEventListener('click', function () {
+        delete S().overrides[id];
+        refreshText(id); renderDests(); saveDraft();
+      });
+      copy.addEventListener('click', function () { copyText(input.value, copy); });
+      textNodes[id] = { input: input, count: count, note: note, reset: reset };
+      var block = el('div', { class: 'ck-text', 'data-platform': t.platform }, [
+        el('div', { class: 'ck-text-head' }, [
+          el('label', { for: inputId }, [el('span', { class: 'ck-tag', text: t.name || PLATFORM_NAMES[t.platform] }), ' ', t.label]),
+          el('span', { class: 'ck-text-tools' }, [count, reset, copy]),
+        ]),
+        input, note,
+      ]);
+      refreshText(id);
+      return block;
+    }));
+  }
+
+  function refreshText(id) {
+    var n = textNodes[id], t = TEXTS[id];
+    if (!n) return;
+    var v = textValue(id);
+    if (n.input.value !== v && document.activeElement !== n.input) n.input.value = v;
+    var length = len(n.input.value);
+    n.count.textContent = length + ' / ' + t.max;
+    n.count.classList.toggle('is-over', length > t.max);
+    n.note.textContent = length > t.max ? 'Too long by ' + (length - t.max) + '.' : ((t.check && t.check(n.input.value)) || '');
+    n.reset.hidden = !has(S().overrides, id);
+  }
+  function refreshAllText() { Object.keys(textNodes).forEach(refreshText); }
+
+  /* -------------------------------------------------------- destinations */
+
+  function renderDests() {
+    var d = shared();
+    var ctx = { d: d, text: textValue, file: S().media ? S().media.name : 'the video file' };
+    if (mode === 'episode' && !S().media) ctx.file = 'the episode file';
+
+    fill($('pub-dests'), M().dests.map(function (key) {
+      var dest = DESTS[key];
+      var rows = dest.rows ? dest.rows(ctx) : [];
+      var art = dest.art && ART[dest.art];
+      return el('div', { class: 'ck-dest', 'data-platform': dest.platform }, [
+        el('div', { class: 'ck-dest-head' }, [
+          el('strong', { class: 'ck-dest-name', text: dest.name }),
+          dest.link ? el('a', { class: 'ck-studio', href: dest.link.url, target: '_blank', rel: 'noopener noreferrer', text: dest.link.label + ' ↗' }) : null,
+        ]),
+        el('p', { class: 'ck-dest-how', text: dest.how }),
+        dest.steps ? el('ol', { class: 'ck-kit-steps' }, dest.steps(ctx).map(function (s) { return el('li', { text: s }); })) : null,
+        rows.length ? el('div', { class: 'ck-kit-rows' }, rows.map(function (r) { return kitRow(r[0], r[1], r[2]); })) : null,
+        art ? el('p', { class: 'ck-dest-art' }, [art.name + ': ', S().images[art.id] ? S().images[art.id].file.name : el('span', { class: 'ck-opt', text: 'not chosen' })]) : null,
+      ]);
+    }).concat([missingNote(d)]));
+  }
+
+  function kitRow(label, value, empty) {
+    var btn = el('button', { type: 'button', class: 'ck-link', text: 'Copy', disabled: !value });
+    btn.addEventListener('click', function () { copyText(value, btn); });
+    return el('div', { class: 'ck-kit-row' }, [
+      el('div', { class: 'ck-kit-label', text: label }),
+      el('div', { class: 'ck-kit-value' + (value ? '' : ' is-empty'), text: value || empty || '—' }),
+      btn,
+    ]);
+  }
+
+  function missingNote(d) {
+    var missing = [];
+    if (!d.title.trim()) missing.push('a title');
+    if (mode === 'episode' && !d.number) missing.push('an episode number');
+    if (mode === 'episode' && !S().images.square) missing.push('the Spotify cover');
+    if (mode === 'episode' && !S().images.youtube) missing.push('the YouTube thumbnail');
+    if (!S().media) missing.push(mode === 'episode' ? 'the episode file' : 'the video file');
+    return missing.length ? el('p', { class: 'ck-msg', text: 'Still missing: ' + missing.join(', ') + '.' }) : null;
+  }
+
+  /* -------------------------------------------------------------- modes */
+
+  function setMode(next) {
+    if (next !== mode) S().fields = readFields();
+    mode = next;
+    try { localStorage.setItem(MODE_KEY, mode); } catch (e) {}
+    document.querySelectorAll('.ck-mode').forEach(function (b) {
+      b.setAttribute('aria-checked', String(b.getAttribute('data-mode') === mode));
+    });
+    $('ck-view-publish').setAttribute('data-mode', mode);
+    $('pub-intro').textContent = M().intro;
+    $('pub-media').setAttribute('accept', mode === 'episode' ? 'video/*,audio/*' : 'video/*');
+    $('pub-media').value = '';
+    writeFields(S().fields);
+    $('pub-saved').textContent = S().restored ? 'Draft restored from this browser.' : '';
+    renderMedia();
+    renderArts();
+    renderTexts();
+    renderDests();
+  }
+
+  function setView(view) {
+    document.querySelectorAll('.ck-views [data-view]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === view));
+    });
+    $('ck-view-stats').hidden = view !== 'stats';
+    $('ck-view-publish').hidden = view !== 'publish';
+    $('ck-refresh').hidden = view !== 'stats';
+    $('ck-updated').hidden = view !== 'stats';
+    try { sessionStorage.setItem('ck-view', view); } catch (e) {}
+  }
+
+  /* -------------------------------------------------------------- init */
+
+  function init() {
+    var form = $('ck-pub-form');
+    if (!form) return;
+    loadDrafts();
+
+    form.addEventListener('submit', function (e) { e.preventDefault(); });
+    // 'input' only: 'change' fires on blur, and re-rendering then would swallow
+    // the click that caused the blur (e.g. on a Download button).
+    FIELD_IDS.forEach(function (id) {
+      $(id).addEventListener('input', function () { refreshAllText(); renderDests(); saveDraft(); });
+    });
+
+    $('pub-media').addEventListener('change', function () {
+      var f = $('pub-media').files[0];
+      if (!f) return;
+      var st = S();
+      $('pub-media-name').textContent = 'Reading ' + f.name + '…';
+      readMedia(f).then(function (m) { st.media = m; if (st === S()) { renderMedia(); renderDests(); } });
+    });
+
+    $('pub-clear').addEventListener('click', function () {
+      try { localStorage.removeItem(DRAFT_PREFIX + mode); } catch (e) {}
+      states[mode] = freshState();
+      setMode(mode);
+      $('pub-saved').textContent = 'Draft cleared.';
+    });
+
+    document.querySelectorAll('.ck-mode').forEach(function (b) {
+      b.addEventListener('click', function () { setMode(b.getAttribute('data-mode')); });
+    });
+    document.querySelectorAll('.ck-views [data-view]').forEach(function (b) {
+      b.addEventListener('click', function () { setView(b.getAttribute('data-view')); });
+    });
+
+    var savedMode = null, savedView = null;
+    try { savedMode = localStorage.getItem(MODE_KEY); savedView = sessionStorage.getItem('ck-view'); } catch (e) {}
+    setMode(savedMode === 'short' ? 'short' : 'episode');
+    setView(savedView === 'publish' ? 'publish' : 'stats');
+  }
+
+  init();
+})();
