@@ -6,7 +6,8 @@
  *
  * Everything lands as a draft or private upload; nothing here makes a post
  * public. It uploads to YouTube (private) and TikTok (inbox draft) when asked,
- * and gives by-hand draft steps for Spotify and Instagram.
+ * and gives by-hand steps for Spotify (draft) and Instagram (scheduled in
+ * Meta Business Suite).
  *
  * Everything runs in this browser. Text fields are kept as a draft in
  * localStorage (one per kind) so a reload doesn't lose them; images and video
@@ -119,9 +120,9 @@
       link: { label: 'YouTube Studio', url: 'https://studio.youtube.com/channel/UCUN7jzx84uSVdWouKNmOx5A/videos/upload' },
       steps: function (c) { return ['Upload ' + c.file + ' and paste the title and description.', 'Under Visibility, choose Private and save.', 'To pick a cover frame, open the Short in the YouTube app. Publish when you are ready.']; },
       rows: function (c) { return [['Title', c.text('shorts-title')], ['Description', c.text('shorts-description')]]; } },
-    instagram: { platform: 'instagram', name: 'Instagram Reels', how: 'Saved as a draft from your phone. Instagram’s API can only publish, not save drafts, so this step stays by hand.',
-      link: { label: 'Instagram', url: 'https://www.instagram.com/' },
-      steps: function (c) { return ['Get ' + c.file + ' and the cover image onto your phone (AirDrop works).', 'In Instagram, start a new Reel, add the video, paste the caption, and set the cover from your photos.', 'Go back and choose Save draft. Publish from Drafts when you are ready.']; },
+    instagram: { platform: 'instagram', name: 'Instagram Reels', how: 'Scheduled by hand in Meta Business Suite on your computer. Instagram’s API can only publish right away, with no drafts or scheduling, so this step stays by hand. Until it goes out, you can edit or reschedule the Reel in Business Suite’s Planner.',
+      link: { label: 'Meta Business Suite', url: 'https://business.facebook.com/latest/reels_composer' },
+      steps: function (c) { return ['In Business Suite, create a Reel for Instagram and upload ' + c.file + '.', 'Paste the caption below and upload the cover image (download it here first).', 'Under scheduling options, pick a time a week out and schedule it. Edit or reschedule it from the Planner until then.']; },
       rows: function (c) { return [['Caption', c.text('instagram-caption')]]; }, art: 'vertical' },
     tiktok: { platform: 'tiktok', name: 'TikTok', how: 'Sends the video to your TikTok inbox as a draft. TikTok doesn\u2019t accept a caption or cover from apps, so you add those in the TikTok app before posting.',
       tiktok: true,
