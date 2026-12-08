@@ -22,6 +22,9 @@
  *   GET /tiktok/login?key=<WORKER_TOKEN>  →  starts the one-time TikTok login
  *   GET /tiktok/callback                  ←  TikTok redirects here after login
  *   GET /tiktok/summary                   →  profile stats + recent videos
+ *   POST /tiktok/upload/init              ←  { video_size }: starts a draft upload to the TikTok inbox
+ *   PUT  /tiktok/upload/chunk?publish_id=&start=  ←  one chunk of the video (passed through to TikTok)
+ *   GET  /tiktok/upload/status?publish_id=        →  TikTok's processing status for that draft
  *   GET    /spotify/files                 →  uploaded Spotify for Creators CSV exports
  *   POST   /spotify/files?name=<file>     ←  upload one (body = CSV text)
  *   DELETE /spotify/files?name=<file>     →  remove one
@@ -49,7 +52,11 @@ const INSTAGRAM_PATHS = [
 ];
 
 const TIKTOK_API = 'https://open.tiktokapis.com/v2/';
-const TIKTOK_SCOPES = 'user.info.basic,user.info.stats,video.list';
+const TIKTOK_SCOPES = 'user.info.basic,user.info.stats,video.list,video.upload';
+// Chunked upload rules from TikTok's media transfer guide: chunks of 5-64 MB
+// (the last may be up to 128 MB), files under 5 MB in one piece, sent in order.
+const TIKTOK_CHUNK = 10 * 1024 * 1024;
+const TIKTOK_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'];
 const TIKTOK_KV_KEY = 'tiktok-login';
 const SPOTIFY_PREFIX = 'spotify:';
 const SPOTIFY_MAX_BYTES = 2 * 1024 * 1024;
@@ -64,7 +71,7 @@ export default {
     const origin = request.headers.get('Origin') || '';
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
-      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Authorization, Content-Type',
       'Access-Control-Max-Age': '86400',
       Vary: 'Origin',
@@ -75,7 +82,9 @@ export default {
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const isSpotify = url.pathname === '/spotify/files';
-    if (request.method !== 'GET' && !(isSpotify && ['POST', 'DELETE'].includes(request.method))) {
+    const isTiktokUpload = (url.pathname === '/tiktok/upload/init' && request.method === 'POST') ||
+      (url.pathname === '/tiktok/upload/chunk' && request.method === 'PUT');
+    if (request.method !== 'GET' && !isTiktokUpload && !(isSpotify && ['POST', 'DELETE'].includes(request.method))) {
       return reply(405, { error: { message: 'Method not allowed' } });
     }
 
@@ -111,6 +120,14 @@ export default {
         return reply(200, await spotifyFiles(request, url, env));
       } catch (err) {
         return reply(err.status || 500, { error: { message: err.message } });
+      }
+    }
+
+    if (url.pathname.startsWith('/tiktok/upload/')) {
+      try {
+        return reply(200, await tiktokUpload(request, url, env));
+      } catch (err) {
+        return reply(err.status || 502, { error: { message: err.message, code: err.code } });
       }
     }
 
@@ -291,7 +308,7 @@ async function tiktokCallback(url, env) {
   } catch (err) {
     return page('TikTok login failed', err.message, 502);
   }
-  return page('TikTok connected', 'The dashboard can now show TikTok stats. You can close this tab.');
+  return page('TikTok connected', 'The dashboard can now show TikTok stats and send drafts to your TikTok inbox. You can close this tab.');
 }
 
 // Exchanges a code or refresh token and saves the result to KV.
@@ -363,6 +380,91 @@ async function tiktokSummary(env) {
     cursor = page.cursor;
   }
   return { user, videos };
+}
+
+/* ----------------------------------------------------- TikTok inbox draft */
+
+// Sends a video to the creator's TikTok inbox as a draft ("Upload" mode); the
+// creator finishes and posts it in the TikTok app. The browser sends chunks
+// here and the Worker passes each one to TikTok's upload URL, which it keeps in
+// KV for the hour TikTok allows.
+async function tiktokUpload(request, url, env) {
+  const token = await tiktokAccessToken(env);
+  const login = JSON.parse((await env.TOKENS.get(TIKTOK_KV_KEY)) || '{}');
+  if (!String(login.scope || '').split(',').includes('video.upload')) {
+    throw Object.assign(new Error('TikTok needs to be reconnected to allow uploads'), { status: 409, code: 'not_connected' });
+  }
+
+  if (url.pathname === '/tiktok/upload/init') {
+    const body = await request.json().catch(() => ({}));
+    const size = Math.floor(Number(body.video_size));
+    if (!(size > 0) || size > 4 * 1024 * 1024 * 1024) throw Object.assign(new Error('Invalid video size'), { status: 400 });
+    const chunkSize = size < TIKTOK_CHUNK ? size : TIKTOK_CHUNK;
+    const total = Math.max(1, Math.floor(size / chunkSize));
+    const data = await tiktokCall(token, 'post/publish/inbox/video/init/', {
+      source_info: { source: 'FILE_UPLOAD', video_size: size, chunk_size: chunkSize, total_chunk_count: total },
+    });
+    await env.TOKENS.put('tiktok-upload:' + data.publish_id, JSON.stringify({ url: data.upload_url, size, chunkSize, total }),
+      { expirationTtl: 3600 });
+    return { publish_id: data.publish_id, video_size: size, chunk_size: chunkSize, total_chunk_count: total };
+  }
+
+  const publishId = url.searchParams.get('publish_id') || '';
+  if (!/^[\w.~-]{1,64}$/.test(publishId)) throw Object.assign(new Error('Invalid publish_id'), { status: 400 });
+
+  if (url.pathname === '/tiktok/upload/status') {
+    return tiktokCall(token, 'post/publish/status/fetch/', { publish_id: publishId });
+  }
+
+  if (url.pathname === '/tiktok/upload/chunk') {
+    const job = JSON.parse((await env.TOKENS.get('tiktok-upload:' + publishId)) || 'null');
+    if (!job) throw Object.assign(new Error('This upload expired; start it again'), { status: 410 });
+    const start = Number(url.searchParams.get('start'));
+    const index = start / job.chunkSize;
+    const isLast = index === job.total - 1;
+    if (!Number.isInteger(index) || index < 0 || index >= job.total) throw Object.assign(new Error('Invalid chunk'), { status: 400 });
+    const end = isLast ? job.size - 1 : start + job.chunkSize - 1;
+    const type = request.headers.get('Content-Type') || 'video/mp4';
+    const bytes = await request.arrayBuffer();
+    if (bytes.byteLength !== end - start + 1) throw Object.assign(new Error('Chunk size mismatch'), { status: 400 });
+    const res = await fetch(job.url, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': TIKTOK_VIDEO_TYPES.includes(type) ? type : 'video/mp4',
+        'Content-Range': 'bytes ' + start + '-' + end + '/' + job.size,
+      },
+      body: bytes,
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw Object.assign(new Error('TikTok refused the chunk (HTTP ' + res.status + ')' + (text ? ': ' + text.slice(0, 200) : '')), { status: 502 });
+    }
+    return { received: end + 1, done: isLast };
+  }
+
+  throw Object.assign(new Error('Not found'), { status: 404 });
+}
+
+async function tiktokCall(token, path, payload) {
+  const res = await fetch(TIKTOK_API + path, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json; charset=UTF-8' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  const code = data.error && data.error.code;
+  if (!res.ok || (code && code !== 'ok')) {
+    const messages = {
+      scope_not_authorized: 'TikTok needs to be reconnected to allow uploads',
+      spam_risk_too_many_pending_share: 'TikTok allows 5 unposted drafts from apps per day. Post or delete some from your inbox, or try tomorrow.',
+      access_token_invalid: 'TikTok login expired; connect again',
+    };
+    throw Object.assign(new Error(messages[code] || (data.error && data.error.message) || ('TikTok API error (HTTP ' + res.status + ')')), {
+      status: code === 'scope_not_authorized' || code === 'access_token_invalid' ? 409 : 502,
+      code: code === 'scope_not_authorized' || code === 'access_token_invalid' ? 'not_connected' : code,
+    });
+  }
+  return data.data || {};
 }
 
 /* --------------------------------------------------------------- Spotify */

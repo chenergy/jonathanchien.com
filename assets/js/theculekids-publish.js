@@ -5,8 +5,8 @@
  *   - Short video: YouTube Shorts, Instagram Reels and TikTok.
  *
  * Everything lands as a draft or private upload; nothing here makes a post
- * public. This phase uploads nothing itself: it checks artwork and files
- * against each platform's rules, prepares text, and gives draft steps.
+ * public. It uploads to YouTube (private) and TikTok (inbox draft) when asked,
+ * and gives by-hand draft steps for Spotify and Instagram.
  *
  * Everything runs in this browser. Text fields are kept as a draft in
  * localStorage (one per kind) so a reload doesn't lose them; images and video
@@ -89,8 +89,8 @@
     } },
     tiktok: { platform: 'tiktok', name: 'TikTok', check: function (m) {
       if (m.isAudio) return warn('TikTok needs a video file.');
-      if (m.duration > 60 * 60) return warn('Over 60 minutes, the most TikTok accepts.');
-      if (m.duration > 10 * 60) return warn('Over 10 minutes. TikTok allows up to 60 on most accounts, but short clips do far better.');
+      if (m.duration > 10 * 60) return warn('Over 10 minutes, the most TikTok accepts from apps. Post a shorter clip.');
+      if (m.duration > 3 * 60) return warn('Over 3 minutes. Every account can post 3 minutes; longer depends on your account.');
       if (isLandscape(m)) return warn('Fits, but it is landscape. TikTok is 9:16, so it will show with bars.');
       return ok('Fits.');
     } },
@@ -123,7 +123,8 @@
       link: { label: 'Instagram', url: 'https://www.instagram.com/' },
       steps: function (c) { return ['Get ' + c.file + ' and the cover image onto your phone (AirDrop works).', 'In Instagram, start a new Reel, add the video, paste the caption, and set the cover from your photos.', 'Go back and choose Save draft. Publish from Drafts when you are ready.']; },
       rows: function (c) { return [['Caption', c.text('instagram-caption')]]; }, art: 'vertical' },
-    tiktok: { platform: 'tiktok', name: 'TikTok', how: 'Draft in your TikTok inbox. Once the TikTok upload permission is set up, this form will send it there, and you finish posting in the app.',
+    tiktok: { platform: 'tiktok', name: 'TikTok', how: 'Sends the video to your TikTok inbox as a draft. TikTok doesn\u2019t accept a caption or cover from apps, so you add those in the TikTok app before posting.',
+      tiktok: true,
       link: { label: 'TikTok Studio', url: 'https://www.tiktok.com/tiktokstudio/upload' },
       steps: function (c) { return ['Upload ' + c.file + ' and paste the caption.', 'Set the cover image.', 'Choose Save draft (in the app) or Save as draft (on the web). Post when you are ready.']; },
       rows: function (c) { return [['Caption', c.text('tiktok-caption')]]; }, art: 'vertical' },
@@ -131,14 +132,14 @@
 
   var MODES = {
     episode: {
-      intro: 'Fill this in once. You get artwork sized for each platform, text checked against each platform’s limits, and the steps to save it as a draft on Spotify and YouTube. Apple Podcasts follows Spotify. Your text is kept as a draft in this browser only; images and video never leave your computer.',
+      intro: 'Fill this in once. You get artwork sized for each platform, text checked against each platform’s limits, and the steps to save it as a draft on Spotify and YouTube. Apple Podcasts follows Spotify. Your text is kept as a draft in this browser only. Images and video leave your computer only when you press an upload button, and go straight to that platform.',
       art: ['square', 'youtube'],
       texts: ['spotify-title', 'spotify-description', 'youtube-title', 'youtube-description'],
       media: ['spotify', 'youtube'],
       dests: ['spotify', 'apple', 'youtube'],
     },
     short: {
-      intro: 'For clips and trailers. They go to YouTube Shorts, Instagram Reels and TikTok, not Spotify. Your text is kept as a draft in this browser only; images and video never leave your computer.',
+      intro: 'For clips and trailers. They go to YouTube Shorts, Instagram Reels and TikTok, not Spotify. Your text is kept as a draft in this browser only. Images and video leave your computer only when you press an upload button, and go straight to that platform.',
       art: ['vertical'],
       texts: ['shorts-title', 'shorts-description', 'instagram-caption', 'tiktok-caption'],
       media: ['shorts', 'reels', 'tiktok'],
@@ -439,7 +440,8 @@
         ]),
         el('p', { class: 'ck-dest-how', text: dest.how }),
         dest.upload ? youtubePanel(dest) : null,
-      ].concat(dest.upload
+        dest.tiktok ? tiktokPanel() : null,
+      ].concat(dest.upload || dest.tiktok
         ? [el('details', { class: 'ck-details ck-manual' }, [el('summary', { text: 'Do it by hand instead' })].concat(manual(dest, ctx, rows, art)))]
         : manual(dest, ctx, rows, art)));
     }).concat([missingNote(d)]));
@@ -687,6 +689,176 @@
       var go = el('button', { type: 'button', class: job && job.resumable ? 'ck-btn ck-btn-quiet' : 'ck-btn',
         text: (job && job.resumable ? 'Start over: ' : '') + 'Upload to YouTube as private', disabled: problems.length > 0 });
       go.addEventListener('click', function () { ytStart(dest); });
+      kids.push(el('div', { class: 'ck-actions' }, go));
+      if (problems.length) kids.push(el('ul', { class: 'ck-upload-todo' }, problems.map(function (t) { return el('li', { text: t }); })));
+    }
+    box.replaceChildren.apply(box, kids.filter(Boolean));
+  }
+
+  /* -------------------------------------------------- TikTok inbox draft */
+  // The browser sends the video in chunks to the Worker, which passes each to
+  // TikTok. TikTok puts it in the creator's inbox; they finish it in the app.
+
+  var TT_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'];
+
+  function workerCall(method, path, body, headers) {
+    var w = worker();
+    return fetch(w.url + path, {
+      method: method,
+      headers: Object.assign({ Authorization: 'Bearer ' + w.token }, headers || {}),
+      body: body,
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (res.ok) return data;
+        var err = new Error((data.error && data.error.message) || ('Worker error (HTTP ' + res.status + ')'));
+        err.code = data.error && data.error.code;
+        err.status = res.status;
+        throw err;
+      });
+    });
+  }
+
+  function ttChunk(job, index) {
+    return new Promise(function (resolve, reject) {
+      var w = worker();
+      var start = index * job.chunkSize;
+      var end = index === job.total - 1 ? job.file.size : start + job.chunkSize;
+      var xhr = new XMLHttpRequest();
+      job.xhr = xhr;
+      xhr.open('PUT', w.url + '/tiktok/upload/chunk?publish_id=' + encodeURIComponent(job.publishId) + '&start=' + start);
+      xhr.setRequestHeader('Authorization', 'Bearer ' + w.token);
+      xhr.setRequestHeader('Content-Type', job.file.type || 'video/mp4');
+      xhr.upload.onprogress = function (e) { job.sent = start + e.loaded; updateTt(); };
+      xhr.onload = function () {
+        if (xhr.status === 200) return resolve();
+        var msg = 'Upload failed (HTTP ' + xhr.status + ').';
+        try { msg = JSON.parse(xhr.responseText).error.message || msg; } catch (e) {}
+        reject(Object.assign(new Error(msg), { resumable: xhr.status !== 410 && xhr.status !== 409, expired: xhr.status === 410 }));
+      };
+      xhr.onerror = function () { reject(Object.assign(new Error('The connection dropped.'), { resumable: true })); };
+      xhr.onabort = function () { reject(Object.assign(new Error('Upload stopped.'), { resumable: true })); };
+      xhr.send(job.file.slice(start, end));
+    });
+  }
+
+  function ttRun(job) {
+    job.state = 'uploading'; job.error = null;
+    updateTt();
+    function next() {
+      if (job.next >= job.total) return Promise.resolve();
+      return ttChunk(job, job.next).then(function () { job.next++; job.sent = Math.min(job.file.size, job.next * job.chunkSize); return next(); });
+    }
+    next().then(function () {
+      job.sent = job.file.size;
+      job.state = 'processing';
+      updateTt();
+      ttPoll(job, 0);
+    }, function (err) { ttFail(job, err); });
+  }
+
+  function ttPoll(job, tries) {
+    workerCall('GET', '/tiktok/upload/status?publish_id=' + encodeURIComponent(job.publishId)).then(function (data) {
+      var status = data.status;
+      if (status === 'SEND_TO_USER_INBOX' || status === 'PUBLISH_COMPLETE') { job.state = 'done'; return updateTt(); }
+      if (status === 'FAILED') return ttFail(job, new Error('TikTok couldn\u2019t process the video' + (data.fail_reason ? ' (' + data.fail_reason + ')' : '') + '.'));
+      if (tries >= 45) { job.state = 'done'; job.slow = true; return updateTt(); }
+      setTimeout(function () { ttPoll(job, tries + 1); }, 4000);
+    }, function (err) {
+      if (tries >= 45) return ttFail(job, err);
+      setTimeout(function () { ttPoll(job, tries + 1); }, 4000);
+    });
+  }
+
+  function ttStart() {
+    var st = S();
+    var file = st.media.file;
+    var job = st.tt = { state: 'starting', file: file, sent: 0, next: 0 };
+    updateTt();
+    workerCall('POST', '/tiktok/upload/init', JSON.stringify({ video_size: file.size }), { 'Content-Type': 'application/json' })
+      .then(function (data) {
+        job.publishId = data.publish_id;
+        job.chunkSize = data.chunk_size;
+        job.total = data.total_chunk_count;
+        ttRun(job);
+      }, function (err) { ttFail(job, err); });
+  }
+
+  function ttFail(job, err) {
+    job.state = 'error';
+    if (job.chunkSize) job.sent = Math.min(job.file.size, job.next * job.chunkSize); // a resume restarts the current chunk
+    job.error = err.message;
+    job.notConnected = err.code === 'not_connected';
+    job.resumable = !!(err.resumable && job.publishId);
+    updateTt();
+  }
+
+  function ttProblems() {
+    var st = S(), out = [];
+    if (!st.media) out.push('Choose the video file above.');
+    else if (st.media.isAudio) out.push('TikTok needs a video file.');
+    else if (!st.media.file) out.push('Choose the video file again (files aren\u2019t kept after a reload).');
+    else {
+      if (TT_TYPES.indexOf(st.media.file.type) < 0) out.push('TikTok takes MP4, MOV or WebM files.');
+      if (st.media.duration > 600) out.push('TikTok takes at most 10 minutes from apps.');
+    }
+    return out;
+  }
+
+  function tiktokPanel() {
+    var box = el('div', { class: 'ck-upload-box', id: 'pub-tt' });
+    paintTt(box);
+    return box;
+  }
+  function updateTt() { var box = $('pub-tt'); if (box) paintTt(box); }
+
+  function paintTt(box) {
+    var w = worker();
+    var job = S().tt;
+    var kids = [];
+    if (!w) {
+      kids.push(el('p', { class: 'ck-msg', text: 'The dashboard\u2019s Worker isn\u2019t set up in this vault, so uploads aren\u2019t available. Use the steps below.' }));
+    } else if (job && (job.state === 'starting' || job.state === 'uploading')) {
+      var pct = job.file.size ? Math.floor(job.sent / job.file.size * 100) : 0;
+      var stop = el('button', { type: 'button', class: 'ck-btn ck-btn-quiet', text: 'Pause' });
+      stop.addEventListener('click', function () { if (job.xhr) job.xhr.abort(); });
+      kids.push(
+        el('div', { class: 'ck-progress' }, el('div', { class: 'ck-progress-bar', style: 'width:' + pct + '%' })),
+        el('p', { class: 'ck-msg', text: job.state === 'starting' ? 'Starting the upload\u2026' :
+          'Sending ' + job.file.name + ' to TikTok: ' + pct + '%. Keep this tab open.' }),
+        job.state === 'uploading' ? stop : null
+      );
+    } else if (job && job.state === 'processing') {
+      kids.push(el('p', { class: 'ck-msg', text: 'Uploaded. TikTok is processing it\u2026' }));
+    } else if (job && job.state === 'done') {
+      var copy = el('button', { type: 'button', class: 'ck-btn ck-btn-quiet', text: 'Copy caption' });
+      copy.addEventListener('click', function () { copyText(textValue('tiktok-caption'), copy); });
+      var again = el('button', { type: 'button', class: 'ck-link', text: 'Send another copy' });
+      again.addEventListener('click', function () { S().tt = null; updateTt(); });
+      kids.push(
+        el('p', { class: 'ck-upload-ok', text: job.slow
+          ? 'Sent. TikTok is still processing it; it will show up in your inbox shortly.'
+          : 'Sent to your TikTok inbox as a draft.' }),
+        el('p', { class: 'ck-msg', text: 'On your phone, open the TikTok notification, paste the caption, pick the cover, then Post or Save draft.' }),
+        el('div', { class: 'ck-actions' }, [copy]),
+        again
+      );
+    } else {
+      if (job && job.state === 'error') {
+        kids.push(el('p', { class: 'ck-art-issues', text: job.error }));
+        if (job.notConnected) {
+          kids.push(el('a', { class: 'ck-btn', href: w.url + '/tiktok/login?key=' + encodeURIComponent(w.token), target: '_blank', rel: 'noopener', text: 'Reconnect TikTok' }),
+            el('p', { class: 'ck-msg', text: 'Approve the new upload permission, then come back and press Send again.' }));
+        }
+        if (job.resumable) {
+          var resume = el('button', { type: 'button', class: 'ck-btn', text: 'Resume (' + Math.floor(job.sent / job.file.size * 100) + '% sent)' });
+          resume.addEventListener('click', function () { ttRun(job); });
+          kids.push(resume);
+        }
+      }
+      var problems = ttProblems();
+      var go = el('button', { type: 'button', class: job && job.resumable ? 'ck-btn ck-btn-quiet' : 'ck-btn',
+        text: (job && job.resumable ? 'Start over: ' : '') + 'Send to TikTok inbox', disabled: problems.length > 0 });
+      go.addEventListener('click', ttStart);
       kids.push(el('div', { class: 'ck-actions' }, go));
       if (problems.length) kids.push(el('ul', { class: 'ck-upload-todo' }, problems.map(function (t) { return el('li', { text: t }); })));
     }
