@@ -33,6 +33,15 @@ OLD_PASSWORD="<password>" node tools/theculekids-lock.js "<password>" \
 5. Unlock the dashboard and click **Connect TikTok** on the TikTok card. Log in as the show's account once;
    the Worker keeps the login in KV and refreshes it daily (the refresh token lasts about a year).
 
+### TikTok drafts
+
+The New post form can send short videos to the TikTok inbox as drafts. This needs
+the **Content Posting API** product on the TikTok app with the `video.upload`
+scope. After deploying the latest Worker code, press **Reconnect TikTok** (shown
+on the form's TikTok card) once to approve the new permission. The video passes
+through the Worker in 10 MB chunks and isn't stored. TikTok allows 5 unposted
+app drafts per 24 hours, and videos up to 10 minutes.
+
 ## YouTube uploads
 
 The New post form uploads to YouTube as **private** videos. The Worker keeps the
