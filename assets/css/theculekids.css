@@ -252,3 +252,5 @@
 .ck-tpl { margin-bottom: var(--space-m); }
 .ck-tpl .ck-fields { margin-top: var(--space-s); }
 .ck-tpl .ck-tpl-help { margin-top: var(--space-s); }
+.ck-kit-label .ck-count { display: block; margin-top: 0.15rem; }
+.ck-kit-row .ck-count-note { margin-top: 0.2rem; }

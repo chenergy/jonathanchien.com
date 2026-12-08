@@ -38,26 +38,26 @@
 
   var TEXTS = {
     'spotify-title': { platform: 'spotify', label: 'title', max: 200, rows: 1,
-      make: function (d) { return d.fullTitle; } },
+      make: function (d) { return d.title; } },
     'spotify-description': { platform: 'spotify', label: 'description', max: 4000, rows: 6,
-      make: function (d) { return join([d.description, d.footer]); } },
+      make: function (d) { return d.description; } },
     'youtube-title': { platform: 'youtube', label: 'title', max: 100, rows: 1,
-      make: function (d) { return d.fullTitle; },
+      make: function (d) { return d.title; },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'youtube-description': { platform: 'youtube', label: 'description', max: 5000, rows: 6,
-      make: function (d) { return join([d.description, d.footer, d.hashtags]); },
+      make: function (d) { return join([d.description, d.hashtags]); },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'shorts-title': { platform: 'youtube', name: 'YouTube Shorts', label: 'title', max: 100, rows: 1,
-      make: function (d) { return d.fullTitle; },
+      make: function (d) { return d.title; },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'shorts-description': { platform: 'youtube', name: 'YouTube Shorts', label: 'description', max: 5000, rows: 4,
-      make: function (d) { return join([d.description, fullEpisodeLine(d), d.footer, d.hashtags]); },
+      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'instagram-caption': { platform: 'instagram', label: 'caption', max: 2200, rows: 4,
-      make: function (d) { return join([d.description, fullEpisodeLine(d), d.footer, d.hashtags]); },
+      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); },
       check: function (v) { return hashtagCount(v) > 30 ? 'Instagram allows at most 30 hashtags.' : null; } },
     'tiktok-caption': { platform: 'tiktok', label: 'caption', max: 2200, rows: 4,
-      make: function (d) { return join([d.description, fullEpisodeLine(d), d.footer, d.hashtags]); } },
+      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); } },
   };
 
   function isLandscape(m) { return m.width && m.height && m.width > m.height; }
@@ -104,9 +104,9 @@
   var DESTS = {
     spotify: { platform: 'spotify', name: 'Spotify', how: 'Draft in Spotify for Creators. Spotify has no upload API, so this one is always by hand.',
       link: { label: 'Spotify for Creators', url: 'https://creators.spotify.com/' },
-      steps: function (c) { return ['Start a new episode and upload ' + c.file + '.', 'Paste the details below and set the cover image.', 'Save it as a draft. Publish when you are ready.']; },
+      steps: function (c) { return ['Start a new episode and upload ' + c.file + '.', 'Copy the details above and set the cover image.', 'Save it as a draft. Publish when you are ready.']; },
       rows: function (c) { return [
-        ['Title', c.text('spotify-title')], ['Description', c.text('spotify-description')],
+        ['Title', null, null, 'spotify-title'], ['Description', null, null, 'spotify-description'],
         ['Episode number', c.d.number], ['Season', c.d.season, 'none'], ['Explicit', c.d.explicit ? 'Yes' : 'No'],
       ]; }, art: 'square' },
     apple: { platform: 'apple', name: 'Apple Podcasts', how: 'Nothing to do. Apple reads Spotify’s feed, so the episode appears there a few hours after you publish the Spotify draft.' },
@@ -114,22 +114,22 @@
       upload: { title: 'youtube-title', description: 'youtube-description', thumbnail: 'youtube' },
       link: { label: 'YouTube Studio', url: 'https://studio.youtube.com/channel/UCUN7jzx84uSVdWouKNmOx5A/videos/upload' },
       steps: function (c) { return ['Upload ' + c.file + ' and paste the title and description.', 'Set the thumbnail.', 'Under Visibility, choose Private and save. Publish from Studio when you are ready.']; },
-      rows: function (c) { return [['Title', c.text('youtube-title')], ['Description', c.text('youtube-description')]]; },
+      rows: function (c) { return [['Title', null, null, 'youtube-title'], ['Description', null, null, 'youtube-description']]; },
       art: 'youtube' },
     shorts: { platform: 'youtube', name: 'YouTube Shorts', how: 'Uploads from here as a private Short. Pick its cover frame in the YouTube app, then publish when you are ready.',
       upload: { title: 'shorts-title', description: 'shorts-description' },
       link: { label: 'YouTube Studio', url: 'https://studio.youtube.com/channel/UCUN7jzx84uSVdWouKNmOx5A/videos/upload' },
       steps: function (c) { return ['Upload ' + c.file + ' and paste the title and description.', 'Under Visibility, choose Private and save.', 'To pick a cover frame, open the Short in the YouTube app. Publish when you are ready.']; },
-      rows: function (c) { return [['Title', c.text('shorts-title')], ['Description', c.text('shorts-description')]]; } },
+      rows: function (c) { return [['Title', null, null, 'shorts-title'], ['Description', null, null, 'shorts-description']]; } },
     instagram: { platform: 'instagram', name: 'Instagram Reels', how: 'Scheduled by hand in Meta Business Suite on your computer. Instagram’s API can only publish right away, with no drafts or scheduling, so this step stays by hand. Until it goes out, you can edit or reschedule the Reel in Business Suite’s Planner.',
       link: { label: 'Meta Business Suite', url: 'https://business.facebook.com/latest/reels_composer' },
-      steps: function (c) { return ['In Business Suite, create a Reel for Instagram and upload ' + c.file + '.', 'Paste the caption below and upload the cover image (download it here first).', 'Under scheduling options, pick a time a week out and schedule it. Edit or reschedule it from the Planner until then.']; },
-      rows: function (c) { return [['Caption', c.text('instagram-caption')]]; }, art: 'vertical' },
+      steps: function (c) { return ['In Business Suite, create a Reel for Instagram and upload ' + c.file + '.', 'Paste the caption above and upload the cover image (download it here first).', 'Under scheduling options, pick a time a week out and schedule it. Edit or reschedule it from the Planner until then.']; },
+      rows: function (c) { return [['Caption', null, null, 'instagram-caption']]; }, art: 'vertical' },
     tiktok: { platform: 'tiktok', name: 'TikTok', how: 'Sends the video to your TikTok inbox as a draft. TikTok doesn\u2019t accept a caption or cover from apps, so you add those in the TikTok app before posting.',
       tiktok: true,
       link: { label: 'TikTok Studio', url: 'https://www.tiktok.com/tiktokstudio/upload' },
       steps: function (c) { return ['Upload ' + c.file + ' and paste the caption.', 'Set the cover image.', 'Choose Save draft (in the app) or Save as draft (on the web). Post when you are ready.']; },
-      rows: function (c) { return [['Caption', c.text('tiktok-caption')]]; }, art: 'vertical' },
+      rows: function (c) { return [['Caption', null, null, 'tiktok-caption']]; }, art: 'vertical' },
   };
 
   var MODES = {
@@ -211,7 +211,7 @@
   /* ------------------------------------------------------------- state */
 
   function freshState() {
-    return { fields: {}, overrides: {}, images: {}, media: null };
+    return { fields: {}, images: {}, media: null };
   }
   var mode = 'episode';
   var states = { episode: freshState(), short: freshState() };
@@ -222,38 +222,27 @@
     var d = {
       number: $('pub-number').value.trim(),
       season: mode === 'episode' ? $('pub-season').value.trim() : '',
-      title: $('pub-title').value,
-      description: $('pub-description').value,
       hashtags: $('pub-hashtags').value,
       explicit: mode === 'episode' && $('pub-explicit').checked,
-      footer: T().footer || '',
     };
-    d.fullTitle = formatTitle(T().titleFormat, d);
+    d.title = fillIn($('pub-title').value, d);
+    d.description = fillIn($('pub-description').value, d);
     return d;
+  }
+  // Replace {number} and {season} with the episode's values.
+  function fillIn(s, d) {
+    return (s || '').replace(/\{(number|season)\}/g, function (_, k) { return d[k] || ''; });
   }
 
   /* ---------------------------------------------------------- template */
-  // Text that is the same on every post, one template per kind, kept in
-  // localStorage. The title format and footer feed the platform texts live;
-  // season, explicit and hashtags are copied into a new or cleared draft.
+  // Defaults for every new post, one template per kind, kept in localStorage.
+  // They're copied into a new or cleared draft (or on request); the episode
+  // number and season are never part of a template.
 
-  var TPL_FIELDS = { 'tpl-title': 'titleFormat', 'tpl-season': 'season', 'tpl-explicit': 'explicit',
-    'tpl-footer': 'footer', 'tpl-hashtags': 'hashtags' };
+  var TPL_FIELDS = { 'tpl-title': 'pub-title', 'tpl-description': 'pub-description',
+    'tpl-hashtags': 'pub-hashtags', 'tpl-explicit': 'pub-explicit' };
   var templates = { episode: {}, short: {} };
   function T() { return templates[mode]; }
-
-  // "Ep {number}: {title}" -> "Ep 12: Title". If a placeholder it uses is
-  // blank, fall back to the plain title rather than leave "Ep : Title".
-  function formatTitle(fmt, d) {
-    if (!fmt || !fmt.trim() || !d.title.trim()) return d.title;
-    var blank = false;
-    var out = fmt.replace(/\{(title|number|season)\}/g, function (_, k) {
-      var v = (d[k] || '').trim();
-      if (!v) blank = true;
-      return v;
-    });
-    return blank ? d.title : out;
-  }
 
   function loadTemplates() {
     var t;
@@ -267,15 +256,15 @@
     var t = {};
     Object.keys(TPL_FIELDS).forEach(function (id) {
       var n = $(id);
-      t[TPL_FIELDS[id]] = n.type === 'checkbox' ? n.checked : n.value;
+      t[id] = n.type === 'checkbox' ? n.checked : n.value;
     });
-    if (mode !== 'episode') { delete t.season; delete t.explicit; }
+    if (mode !== 'episode') delete t['tpl-explicit'];
     return t;
   }
   function writeTemplate() {
     var t = T();
     Object.keys(TPL_FIELDS).forEach(function (id) {
-      var n = $(id), v = t[TPL_FIELDS[id]];
+      var n = $(id), v = t[id];
       if (n.type === 'checkbox') n.checked = !!v; else n.value = v || '';
     });
     writeTemplateState();
@@ -285,16 +274,18 @@
     var used = Object.keys(t).some(function (k) { return t[k]; });
     $('pub-tpl-state').textContent = used ? 'saved in this browser' : 'not set up yet';
   }
-  // Copy the template's season, explicit and hashtags into the draft's fields.
+  // Copy the template into the draft's fields. Blank template fields leave the
+  // draft's value alone.
   function applyTemplate() {
     var t = T();
-    if (t.hashtags) $('pub-hashtags').value = t.hashtags;
-    if (mode === 'episode') {
-      if (t.season) $('pub-season').value = t.season;
-      $('pub-explicit').checked = !!t.explicit;
-    }
+    Object.keys(TPL_FIELDS).forEach(function (id) {
+      if (!has(t, id)) return;
+      var n = $(TPL_FIELDS[id]);
+      if (n.type === 'checkbox') n.checked = !!t[id];
+      else if (t[id]) n.value = t[id];
+    });
   }
-  function textValue(id) { return has(S().overrides, id) ? S().overrides[id] : TEXTS[id].make(shared()); }
+  function textValue(id) { return TEXTS[id].make(shared()); }
 
   /* ------------------------------------------------------------- draft */
 
@@ -317,7 +308,7 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
       try {
-        localStorage.setItem(DRAFT_PREFIX + m, JSON.stringify({ fields: st.fields, overrides: st.overrides }));
+        localStorage.setItem(DRAFT_PREFIX + m, JSON.stringify({ fields: st.fields }));
         $('pub-saved').textContent = 'Draft saved in this browser.';
       } catch (e) { $('pub-saved').textContent = "Couldn't save the draft in this browser."; }
     }, 400);
@@ -329,7 +320,6 @@
       if (!d) return;
       var st = states[m];
       st.fields = d.fields || {};
-      st.overrides = d.overrides || {};
       st.restored = true;
     });
   }
@@ -444,51 +434,22 @@
 
   /* -------------------------------------------------------------- text */
 
-  var textNodes = {};
-  function renderTexts() {
-    textNodes = {};
-    fill($('pub-texts'), M().texts.map(function (id) {
-      var t = TEXTS[id];
-      var inputId = 'pub-t-' + id;
-      var input = t.rows > 1 ? el('textarea', { id: inputId, rows: t.rows }) : el('input', { id: inputId, type: 'text' });
-      var count = el('span', { class: 'ck-count' });
-      var note = el('span', { class: 'ck-count-note' });
-      var reset = el('button', { type: 'button', class: 'ck-link', text: 'Reset' });
-      var copy = el('button', { type: 'button', class: 'ck-link', text: 'Copy' });
-      input.addEventListener('input', function () {
-        S().overrides[id] = input.value;
-        refreshText(id); renderDests(); saveDraft();
-      });
-      reset.addEventListener('click', function () {
-        delete S().overrides[id];
-        refreshText(id); renderDests(); saveDraft();
-      });
-      copy.addEventListener('click', function () { copyText(input.value, copy); });
-      textNodes[id] = { input: input, count: count, note: note, reset: reset };
-      var block = el('div', { class: 'ck-text', 'data-platform': t.platform }, [
-        el('div', { class: 'ck-text-head' }, [
-          el('label', { for: inputId }, [el('span', { class: 'ck-tag', text: t.name || PLATFORM_NAMES[t.platform] }), ' ', t.label]),
-          el('span', { class: 'ck-text-tools' }, [count, reset, copy]),
-        ]),
-        input, note,
-      ]);
-      refreshText(id);
-      return block;
-    }));
+  // A read-only preview of one platform text, with its length against the
+  // platform's limit, any rule it breaks, and a copy button.
+  function textRow(label, id) {
+    var t = TEXTS[id], v = textValue(id), length = len(v);
+    var problem = length > t.max ? 'Too long by ' + (length - t.max) + '.' : ((t.check && t.check(v)) || '');
+    var btn = el('button', { type: 'button', class: 'ck-link', text: 'Copy', disabled: !v });
+    btn.addEventListener('click', function () { copyText(v, btn); });
+    return el('div', { class: 'ck-kit-row' }, [
+      el('div', { class: 'ck-kit-label' }, [label, el('span', { class: 'ck-count' + (length > t.max ? ' is-over' : ''), text: length + ' / ' + t.max })]),
+      el('div', {}, [
+        el('div', { class: 'ck-kit-value' + (v ? '' : ' is-empty'), text: v || '\u2014' }),
+        problem ? el('div', { class: 'ck-count-note', text: problem }) : null,
+      ]),
+      btn,
+    ]);
   }
-
-  function refreshText(id) {
-    var n = textNodes[id], t = TEXTS[id];
-    if (!n) return;
-    var v = textValue(id);
-    if (n.input.value !== v && document.activeElement !== n.input) n.input.value = v;
-    var length = len(n.input.value);
-    n.count.textContent = length + ' / ' + t.max;
-    n.count.classList.toggle('is-over', length > t.max);
-    n.note.textContent = length > t.max ? 'Too long by ' + (length - t.max) + '.' : ((t.check && t.check(n.input.value)) || '');
-    n.reset.hidden = !has(S().overrides, id);
-  }
-  function refreshAllText() { Object.keys(textNodes).forEach(refreshText); }
 
   /* -------------------------------------------------------- destinations */
 
@@ -507,18 +468,18 @@
           dest.link ? el('a', { class: 'ck-studio', href: dest.link.url, target: '_blank', rel: 'noopener noreferrer', text: dest.link.label + ' ↗' }) : null,
         ]),
         el('p', { class: 'ck-dest-how', text: dest.how }),
+        rows.length ? el('div', { class: 'ck-kit-rows' }, rows.map(function (r) { return r[3] ? textRow(r[0], r[3]) : kitRow(r[0], r[1], r[2]); })) : null,
         dest.upload ? youtubePanel(dest) : null,
         dest.tiktok ? tiktokPanel() : null,
       ].concat(dest.upload || dest.tiktok
-        ? [el('details', { class: 'ck-details ck-manual' }, [el('summary', { text: 'Do it by hand instead' })].concat(manual(dest, ctx, rows, art)))]
-        : manual(dest, ctx, rows, art)));
+        ? [el('details', { class: 'ck-details ck-manual' }, [el('summary', { text: 'Do it by hand instead' })].concat(manual(dest, ctx, art)))]
+        : manual(dest, ctx, art)));
     }).concat([missingNote(d)]));
   }
 
-  function manual(dest, ctx, rows, art) {
+  function manual(dest, ctx, art) {
     return [
       dest.steps ? el('ol', { class: 'ck-kit-steps' }, dest.steps(ctx).map(function (s) { return el('li', { text: s }); })) : null,
-      rows.length ? el('div', { class: 'ck-kit-rows' }, rows.map(function (r) { return kitRow(r[0], r[1], r[2]); })) : null,
       art ? el('p', { class: 'ck-dest-art' }, [art.name + ': ', S().images[art.id] ? S().images[art.id].file.name : el('span', { class: 'ck-opt', text: 'not chosen' })]) : null,
     ];
   }
@@ -693,6 +654,7 @@
     else if (!st.media.file) out.push('Choose the video file again (files aren\u2019t kept after a reload).');
     var title = textValue(up.title).trim();
     if (!title) out.push('Add a title.');
+    if (mode === 'episode' && (!shared().number || !shared().season)) out.push('Add the episode number and season.');
     [up.title, up.description].forEach(function (id) {
       var v = textValue(id), t = TEXTS[id];
       if (len(v) > t.max || (t.check && t.check(v))) out.push('Fix the ' + (t.name || 'YouTube') + ' ' + t.label + ' above.');
@@ -946,7 +908,8 @@
   function missingNote(d) {
     var missing = [];
     if (!d.title.trim()) missing.push('a title');
-    if (mode === 'episode' && !d.number) missing.push('an episode number');
+    if (mode === 'episode' && !d.number) missing.push('the episode number');
+    if (mode === 'episode' && !d.season) missing.push('the season');
     if (mode === 'episode' && !S().images.square) missing.push('the Spotify cover');
     if (mode === 'episode' && !S().images.youtube) missing.push('the YouTube thumbnail');
     if (!S().media) missing.push(mode === 'episode' ? 'the episode file' : 'the video file');
@@ -966,13 +929,13 @@
     $('pub-intro').textContent = M().intro;
     $('pub-media').setAttribute('accept', mode === 'episode' ? 'video/*,audio/*' : 'video/*');
     $('pub-media').value = '';
+    $('pub-number').required = mode === 'episode';
     writeFields(S().fields);
     writeTemplate();
     if (!S().restored && !S().fields['pub-title'] && !S().prefilled) { applyTemplate(); S().prefilled = true; S().fields = readFields(); }
     $('pub-saved').textContent = S().restored ? 'Draft restored from this browser.' : '';
     renderMedia();
     renderArts();
-    renderTexts();
     renderDests();
   }
 
@@ -999,7 +962,7 @@
     // 'input' only: 'change' fires on blur, and re-rendering then would swallow
     // the click that caused the blur (e.g. on a Download button).
     FIELD_IDS.forEach(function (id) {
-      $(id).addEventListener('input', function () { refreshAllText(); renderDests(); saveDraft(); });
+      $(id).addEventListener('input', function () { renderDests(); saveDraft(); });
     });
 
     Object.keys(TPL_FIELDS).forEach(function (id) {
@@ -1007,12 +970,11 @@
         templates[mode] = readTemplate();
         saveTemplates();
         writeTemplateState();
-        refreshAllText(); renderDests();
       });
     });
     $('tpl-apply').addEventListener('click', function () {
       applyTemplate();
-      refreshAllText(); renderDests(); saveDraft();
+      renderDests(); saveDraft();
     });
 
     $('pub-media').addEventListener('change', function () {
