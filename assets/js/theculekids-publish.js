@@ -241,8 +241,45 @@
 
   var TPL_FIELDS = { 'tpl-title': 'pub-title', 'tpl-description': 'pub-description',
     'tpl-hashtags': 'pub-hashtags', 'tpl-explicit': 'pub-explicit' };
-  var templates = { episode: {}, short: {} };
+  // Built-in defaults, taken from the show's past posts. A browser that has
+  // saved its own template uses that instead; "Reset to defaults" goes back.
+  // [CHANGE: ...] marks the parts that differ on every post.
+  var SEP = '\u2014\u2014';
+  var DEFAULTS = {
+    episode: {
+      'tpl-title': '[CHANGE: episode title] - The Cule Kids Podcast Ep {number}',
+      'tpl-description': [
+        '[CHANGE: episode summary]',
+        SEP,
+        'ABOUT THE CULE KIDS',
+        'We\u2019re the Cule Kids, a 5-person polycule based in the SF Bay Area, consisting of Eric, Michael, Milty, JC, and JJ. [CHANGE: rest of the About paragraph, the same on every episode]',
+        SEP,
+        'FOLLOW THE CULE!',
+        '\u201cThe Cule Kids\u201d Instagram: https://www.instagram.com/theculekids/\n' +
+        '\u201cThe Cule Kids\u201d TikTok: @theculekids https://www.tiktok.com/@theculekids\n' +
+        'Eric: https://www.instagram.com/ericwongpokemon/\n' +
+        'Michael: https://www.instagram.com/limichaelc/\n' +
+        'Milty: https://www.instagram.com/mixofmilty/\n' +
+        'JC: https://www.instagram.com/jcislobster/\n' +
+        'JJ: https://www.instagram.com/stlbreadho/',
+        'Animations by https://www.instagram.com/mixofmiltyart and https://www.instagram.com/bdumotion',
+      ].join('\n\n'),
+      'tpl-hashtags': '',
+      'tpl-explicit': false,
+    },
+    short: {
+      'tpl-title': '[CHANGE: title]',
+      'tpl-description': '[CHANGE: caption]',
+      'tpl-hashtags': '',
+    },
+  };
+  function copyOf(o) { return JSON.parse(JSON.stringify(o)); }
+  var templates = { episode: copyOf(DEFAULTS.episode), short: copyOf(DEFAULTS.short) };
   function T() { return templates[mode]; }
+
+  // Parts of a text still marked for changing.
+  var CHANGE_RE = /\[CHANGE:[^\]]*\]/g;
+  function changesLeft(s) { return (s || '').match(CHANGE_RE) || []; }
 
   function loadTemplates() {
     var t;
@@ -271,8 +308,9 @@
   }
   function writeTemplateState() {
     var t = T();
-    var used = Object.keys(t).some(function (k) { return t[k]; });
-    $('pub-tpl-state').textContent = used ? 'saved in this browser' : 'not set up yet';
+    var custom = JSON.stringify(t) !== JSON.stringify(DEFAULTS[mode]);
+    $('pub-tpl-state').textContent = custom ? 'your own, saved in this browser' : 'the built-in defaults';
+    $('tpl-reset').hidden = !custom;
   }
   // Copy the template into the draft's fields. Blank template fields leave the
   // draft's value alone.
@@ -436,6 +474,17 @@
 
   // A read-only preview of one platform text, with its length against the
   // platform's limit, any rule it breaks, and a copy button.
+  // Text with each [CHANGE: ...] part highlighted.
+  function marked(v) {
+    var out = [], last = 0;
+    v.replace(CHANGE_RE, function (m, at) {
+      out.push(v.slice(last, at), el('mark', { class: 'ck-change', text: m }));
+      last = at + m.length;
+    });
+    out.push(v.slice(last));
+    return out.filter(function (x) { return x !== ''; });
+  }
+
   function textRow(label, id) {
     var t = TEXTS[id], v = textValue(id), length = len(v);
     var problem = length > t.max ? 'Too long by ' + (length - t.max) + '.' : ((t.check && t.check(v)) || '');
@@ -444,7 +493,7 @@
     return el('div', { class: 'ck-kit-row' }, [
       el('div', { class: 'ck-kit-label' }, [label, el('span', { class: 'ck-count' + (length > t.max ? ' is-over' : ''), text: length + ' / ' + t.max })]),
       el('div', {}, [
-        el('div', { class: 'ck-kit-value' + (v ? '' : ' is-empty'), text: v || '\u2014' }),
+        el('div', { class: 'ck-kit-value' + (v ? '' : ' is-empty') }, v ? marked(v) : '\u2014'),
         problem ? el('div', { class: 'ck-count-note', text: problem }) : null,
       ]),
       btn,
@@ -654,6 +703,7 @@
     else if (!st.media.file) out.push('Choose the video file again (files aren\u2019t kept after a reload).');
     var title = textValue(up.title).trim();
     if (!title) out.push('Add a title.');
+    if (changesLeft(shared().title + shared().description).length) out.push('Replace the [CHANGE] parts above.');
     if (mode === 'episode' && (!shared().number || !shared().season)) out.push('Add the episode number and season.');
     [up.title, up.description].forEach(function (id) {
       var v = textValue(id), t = TEXTS[id];
@@ -908,6 +958,8 @@
   function missingNote(d) {
     var missing = [];
     if (!d.title.trim()) missing.push('a title');
+    if (changesLeft(d.title).length) missing.push('the [CHANGE] part of the title');
+    if (changesLeft(d.description).length) missing.push('the [CHANGE] parts of the ' + (mode === 'episode' ? 'description' : 'caption'));
     if (mode === 'episode' && !d.number) missing.push('the episode number');
     if (mode === 'episode' && !d.season) missing.push('the season');
     if (mode === 'episode' && !S().images.square) missing.push('the Spotify cover');
@@ -971,6 +1023,11 @@
         saveTemplates();
         writeTemplateState();
       });
+    });
+    $('tpl-reset').addEventListener('click', function () {
+      templates[mode] = copyOf(DEFAULTS[mode]);
+      saveTemplates();
+      writeTemplate();
     });
     $('tpl-apply').addEventListener('click', function () {
       applyTemplate();
