@@ -49,6 +49,36 @@
     </div>
     <p class="ck-sub ck-pub-intro" id="pub-intro"></p>
 
+    <details class="ck-details ck-tpl" id="pub-tpl">
+      <summary>Template <span class="ck-opt" id="pub-tpl-state"></span></summary>
+      <p class="ck-sub">Text that stays the same on every <span data-for-mode="episode">episode</span><span data-for-mode="short">short video</span>. It is saved in this browser and fills in each new draft. You can still change anything per post.</p>
+      <div class="ck-fields">
+        <div class="ck-field ck-field-wide">
+          <label for="tpl-title">Title format <span class="ck-opt">optional</span></label>
+          <input id="tpl-title" type="text" placeholder="Ep {number}: {title}">
+        </div>
+        <div class="ck-field ck-field-sm" data-for-mode="episode">
+          <label for="tpl-season">Season</label>
+          <input id="tpl-season" type="number" min="0" inputmode="numeric">
+        </div>
+        <div class="ck-field ck-field-check" data-for-mode="episode">
+          <label><input id="tpl-explicit" type="checkbox"> Explicit</label>
+        </div>
+        <div class="ck-field ck-field-full">
+          <label for="tpl-footer"><span data-for-mode="episode">Description footer</span><span data-for-mode="short">Caption footer</span> <span class="ck-opt">added after the <span data-for-mode="episode">description</span><span data-for-mode="short">caption</span> on every platform</span></label>
+          <textarea id="tpl-footer" rows="5" placeholder="Follow us: instagram.com/theculekids&#10;Listen on Spotify, Apple Podcasts and YouTube."></textarea>
+        </div>
+        <div class="ck-field ck-field-wide">
+          <label for="tpl-hashtags">Hashtags</label>
+          <input id="tpl-hashtags" type="text" placeholder="#theculekids #podcast">
+        </div>
+      </div>
+      <p class="ck-sub ck-tpl-help">In the title format, {title}, {number} and {season} are replaced with what you type below. If one of them is blank, the plain title is used. Season, explicit and hashtags fill in when you start a new draft or clear one.</p>
+      <div class="ck-actions">
+        <button type="button" class="ck-btn ck-btn-quiet" id="tpl-apply">Fill this draft from the template</button>
+      </div>
+    </details>
+
     <form id="ck-pub-form" autocomplete="off">
       <h2 class="label" data-for-mode="episode">1. Episode</h2>
       <h2 class="label" data-for-mode="short">1. Short video</h2>

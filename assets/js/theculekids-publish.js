@@ -18,6 +18,7 @@
 
   var DRAFT_PREFIX = 'ck-post-draft-';
   var MODE_KEY = 'ck-post-mode';
+  var TEMPLATE_KEY = 'ck-post-template';
 
   /* ------------------------------------------------- platform rules */
   // Sizes and limits from each platform's docs (checked Dec 2026).
@@ -37,26 +38,26 @@
 
   var TEXTS = {
     'spotify-title': { platform: 'spotify', label: 'title', max: 200, rows: 1,
-      make: function (d) { return d.title; } },
+      make: function (d) { return d.fullTitle; } },
     'spotify-description': { platform: 'spotify', label: 'description', max: 4000, rows: 6,
-      make: function (d) { return d.description; } },
+      make: function (d) { return join([d.description, d.footer]); } },
     'youtube-title': { platform: 'youtube', label: 'title', max: 100, rows: 1,
-      make: function (d) { return d.title; },
+      make: function (d) { return d.fullTitle; },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'youtube-description': { platform: 'youtube', label: 'description', max: 5000, rows: 6,
-      make: function (d) { return join([d.description, d.hashtags]); },
+      make: function (d) { return join([d.description, d.footer, d.hashtags]); },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'shorts-title': { platform: 'youtube', name: 'YouTube Shorts', label: 'title', max: 100, rows: 1,
-      make: function (d) { return d.title; },
+      make: function (d) { return d.fullTitle; },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'shorts-description': { platform: 'youtube', name: 'YouTube Shorts', label: 'description', max: 5000, rows: 4,
-      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); },
+      make: function (d) { return join([d.description, fullEpisodeLine(d), d.footer, d.hashtags]); },
       check: function (v) { return /[<>]/.test(v) ? 'YouTube doesn\u2019t allow < or > here.' : null; } },
     'instagram-caption': { platform: 'instagram', label: 'caption', max: 2200, rows: 4,
-      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); },
+      make: function (d) { return join([d.description, fullEpisodeLine(d), d.footer, d.hashtags]); },
       check: function (v) { return hashtagCount(v) > 30 ? 'Instagram allows at most 30 hashtags.' : null; } },
     'tiktok-caption': { platform: 'tiktok', label: 'caption', max: 2200, rows: 4,
-      make: function (d) { return join([d.description, fullEpisodeLine(d), d.hashtags]); } },
+      make: function (d) { return join([d.description, fullEpisodeLine(d), d.footer, d.hashtags]); } },
   };
 
   function isLandscape(m) { return m.width && m.height && m.width > m.height; }
@@ -218,14 +219,80 @@
   function M() { return MODES[mode]; }
 
   function shared() {
-    return {
+    var d = {
       number: $('pub-number').value.trim(),
       season: mode === 'episode' ? $('pub-season').value.trim() : '',
       title: $('pub-title').value,
       description: $('pub-description').value,
       hashtags: $('pub-hashtags').value,
       explicit: mode === 'episode' && $('pub-explicit').checked,
+      footer: T().footer || '',
     };
+    d.fullTitle = formatTitle(T().titleFormat, d);
+    return d;
+  }
+
+  /* ---------------------------------------------------------- template */
+  // Text that is the same on every post, one template per kind, kept in
+  // localStorage. The title format and footer feed the platform texts live;
+  // season, explicit and hashtags are copied into a new or cleared draft.
+
+  var TPL_FIELDS = { 'tpl-title': 'titleFormat', 'tpl-season': 'season', 'tpl-explicit': 'explicit',
+    'tpl-footer': 'footer', 'tpl-hashtags': 'hashtags' };
+  var templates = { episode: {}, short: {} };
+  function T() { return templates[mode]; }
+
+  // "Ep {number}: {title}" -> "Ep 12: Title". If a placeholder it uses is
+  // blank, fall back to the plain title rather than leave "Ep : Title".
+  function formatTitle(fmt, d) {
+    if (!fmt || !fmt.trim() || !d.title.trim()) return d.title;
+    var blank = false;
+    var out = fmt.replace(/\{(title|number|season)\}/g, function (_, k) {
+      var v = (d[k] || '').trim();
+      if (!v) blank = true;
+      return v;
+    });
+    return blank ? d.title : out;
+  }
+
+  function loadTemplates() {
+    var t;
+    try { t = JSON.parse(localStorage.getItem(TEMPLATE_KEY)); } catch (e) { t = null; }
+    if (t) Object.keys(templates).forEach(function (m) { if (t[m]) templates[m] = t[m]; });
+  }
+  function saveTemplates() {
+    try { localStorage.setItem(TEMPLATE_KEY, JSON.stringify(templates)); } catch (e) {}
+  }
+  function readTemplate() {
+    var t = {};
+    Object.keys(TPL_FIELDS).forEach(function (id) {
+      var n = $(id);
+      t[TPL_FIELDS[id]] = n.type === 'checkbox' ? n.checked : n.value;
+    });
+    if (mode !== 'episode') { delete t.season; delete t.explicit; }
+    return t;
+  }
+  function writeTemplate() {
+    var t = T();
+    Object.keys(TPL_FIELDS).forEach(function (id) {
+      var n = $(id), v = t[TPL_FIELDS[id]];
+      if (n.type === 'checkbox') n.checked = !!v; else n.value = v || '';
+    });
+    writeTemplateState();
+  }
+  function writeTemplateState() {
+    var t = T();
+    var used = Object.keys(t).some(function (k) { return t[k]; });
+    $('pub-tpl-state').textContent = used ? 'saved in this browser' : 'not set up yet';
+  }
+  // Copy the template's season, explicit and hashtags into the draft's fields.
+  function applyTemplate() {
+    var t = T();
+    if (t.hashtags) $('pub-hashtags').value = t.hashtags;
+    if (mode === 'episode') {
+      if (t.season) $('pub-season').value = t.season;
+      $('pub-explicit').checked = !!t.explicit;
+    }
   }
   function textValue(id) { return has(S().overrides, id) ? S().overrides[id] : TEXTS[id].make(shared()); }
 
@@ -900,6 +967,8 @@
     $('pub-media').setAttribute('accept', mode === 'episode' ? 'video/*,audio/*' : 'video/*');
     $('pub-media').value = '';
     writeFields(S().fields);
+    writeTemplate();
+    if (!S().restored && !S().fields['pub-title'] && !S().prefilled) { applyTemplate(); S().prefilled = true; S().fields = readFields(); }
     $('pub-saved').textContent = S().restored ? 'Draft restored from this browser.' : '';
     renderMedia();
     renderArts();
@@ -924,12 +993,26 @@
     var form = $('ck-pub-form');
     if (!form) return;
     loadDrafts();
+    loadTemplates();
 
     form.addEventListener('submit', function (e) { e.preventDefault(); });
     // 'input' only: 'change' fires on blur, and re-rendering then would swallow
     // the click that caused the blur (e.g. on a Download button).
     FIELD_IDS.forEach(function (id) {
       $(id).addEventListener('input', function () { refreshAllText(); renderDests(); saveDraft(); });
+    });
+
+    Object.keys(TPL_FIELDS).forEach(function (id) {
+      $(id).addEventListener('input', function () {
+        templates[mode] = readTemplate();
+        saveTemplates();
+        writeTemplateState();
+        refreshAllText(); renderDests();
+      });
+    });
+    $('tpl-apply').addEventListener('click', function () {
+      applyTemplate();
+      refreshAllText(); renderDests(); saveDraft();
     });
 
     $('pub-media').addEventListener('change', function () {
