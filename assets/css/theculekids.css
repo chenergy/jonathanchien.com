@@ -249,3 +249,11 @@
 .ck-upload-todo { margin: 0; padding-left: 1.1rem; font-size: 0.78rem; color: var(--text-muted); }
 .ck-manual { margin-top: var(--space-xs); }
 .ck-actions { display: flex; gap: var(--space-xs); flex-wrap: wrap; }
+.ck-tpl { margin-bottom: var(--space-m); }
+.ck-tpl .ck-fields { margin-top: var(--space-s); }
+.ck-tpl .ck-tpl-help { margin-top: var(--space-s); }
+.ck-kit-label .ck-count { display: block; margin-top: 0.15rem; }
+.ck-kit-row .ck-count-note { margin-top: 0.2rem; }
+.ck-change { background: color-mix(in srgb, var(--accent) 18%, transparent); color: inherit; border-radius: 3px; padding: 0 0.15em; }
+.ck-tpl .ck-actions { align-items: center; }
+.ck-kit-value { max-height: 16rem; }

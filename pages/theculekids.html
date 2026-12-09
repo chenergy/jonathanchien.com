@@ -49,17 +49,44 @@
     </div>
     <p class="ck-sub ck-pub-intro" id="pub-intro"></p>
 
+    <details class="ck-details ck-tpl" id="pub-tpl">
+      <summary>Template <span class="ck-opt" id="pub-tpl-state"></span></summary>
+      <p class="ck-sub">Defaults for every new <span data-for-mode="episode">episode</span><span data-for-mode="short">short video</span>, saved in this browser. They fill in the form when you start a new draft or clear one, and you can change them per post.</p>
+      <div class="ck-fields">
+        <div class="ck-field ck-field-wide">
+          <label for="tpl-title">Title</label>
+          <input id="tpl-title" type="text" placeholder="Ep {number}: ">
+        </div>
+        <div class="ck-field ck-field-check" data-for-mode="episode">
+          <label><input id="tpl-explicit" type="checkbox"> Explicit</label>
+        </div>
+        <div class="ck-field ck-field-full">
+          <label for="tpl-description"><span data-for-mode="episode">Description</span><span data-for-mode="short">Caption</span></label>
+          <textarea id="tpl-description" rows="6" placeholder="This week on The Cule Kids&#10;&#10;Follow us: instagram.com/theculekids"></textarea>
+        </div>
+        <div class="ck-field ck-field-wide">
+          <label for="tpl-hashtags">Hashtags</label>
+          <input id="tpl-hashtags" type="text" placeholder="#theculekids #podcast">
+        </div>
+      </div>
+      <p class="ck-sub ck-tpl-help">Write {number} or {season} anywhere in the title or <span data-for-mode="episode">description</span><span data-for-mode="short">caption</span>, here or in the form, and each platform gets the real <span data-for-mode="episode">episode number and season</span><span data-for-mode="short">episode number</span>. Parts marked [CHANGE: ...] are different on every post: replace them in the form.<span data-for-mode="episode"> {chapters} marks where YouTube gets the chapters; Spotify leaves them out.</span></p>
+      <div class="ck-actions">
+        <button type="button" class="ck-btn ck-btn-quiet" id="tpl-apply">Fill this draft from the template</button>
+        <button type="button" class="ck-link" id="tpl-reset" hidden>Reset to defaults</button>
+      </div>
+    </details>
+
     <form id="ck-pub-form" autocomplete="off">
       <h2 class="label" data-for-mode="episode">1. Episode</h2>
       <h2 class="label" data-for-mode="short">1. Short video</h2>
       <div class="ck-fields">
         <div class="ck-field ck-field-sm">
-          <label for="pub-number"><span data-for-mode="episode">Episode number</span><span data-for-mode="short">From episode <span class="ck-opt">optional</span></span></label>
-          <input id="pub-number" name="number" type="number" min="0" inputmode="numeric">
+          <label for="pub-number"><span data-for-mode="episode">Episode number</span><span data-for-mode="short">From episode</span></label>
+          <input id="pub-number" name="number" type="number" min="0" inputmode="numeric" required>
         </div>
         <div class="ck-field ck-field-sm" data-for-mode="episode">
-          <label for="pub-season">Season <span class="ck-opt">optional</span></label>
-          <input id="pub-season" name="season" type="number" min="0" inputmode="numeric">
+          <label for="pub-season">Season</label>
+          <input id="pub-season" name="season" type="number" min="0" inputmode="numeric" required>
         </div>
         <div class="ck-field ck-field-wide">
           <label for="pub-title">Title</label>
@@ -67,7 +94,11 @@
         </div>
         <div class="ck-field ck-field-full">
           <label for="pub-description"><span data-for-mode="episode">Description</span><span data-for-mode="short">Caption</span></label>
-          <textarea id="pub-description" name="description" rows="7"></textarea>
+          <textarea id="pub-description" name="description" rows="14"></textarea>
+        </div>
+        <div class="ck-field ck-field-full" data-for-mode="episode">
+          <label for="pub-chapters">Chapters <span class="ck-opt">YouTube only, one per line</span></label>
+          <textarea id="pub-chapters" name="chapters" rows="6" placeholder="0:00 Intro&#10;12:44 First topic"></textarea>
         </div>
         <div class="ck-field ck-field-wide">
           <label for="pub-hashtags">Hashtags <span class="ck-opt">added to captions</span></label>
@@ -89,12 +120,8 @@
       <h2 class="label"><span data-for-mode="episode">3. Artwork</span><span data-for-mode="short">3. Cover</span></h2>
       <div class="ck-arts" id="pub-arts"></div>
 
-      <h2 class="label">4. Text for each platform</h2>
-      <p class="ck-sub">These follow what you typed above until you edit one. Reset puts it back.</p>
-      <div class="ck-texts" id="pub-texts"></div>
-
-      <h2 class="label">5. Save as drafts</h2>
-      <p class="ck-sub">Nothing goes public from here. Each platform gets the post as a draft or private upload, and you publish it yourself.</p>
+      <h2 class="label">4. Save as drafts</h2>
+      <p class="ck-sub">Each platform shows exactly what it gets, checked against its limits, with copy buttons. To change it, edit the fields above. Nothing goes public from here: each platform gets the post as a draft or private upload, and you publish it yourself.</p>
       <div class="ck-dests" id="pub-dests"></div>
 
       <div class="ck-pub-foot">
