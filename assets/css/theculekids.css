@@ -17,6 +17,7 @@
 }
 .ck-btn-quiet { color: var(--text-muted); background: transparent; border-color: var(--border-strong); }
 .ck-gate-form button:disabled, .ck-btn:disabled { opacity: 0.55; cursor: progress; }
+.ck-google { min-height: 44px; }
 .ck-gate-error { margin-top: var(--space-s); color: var(--accent); font-size: var(--step--1); }
 
 .ck-head {

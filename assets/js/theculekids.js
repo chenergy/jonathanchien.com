@@ -1,9 +1,9 @@
 /* The Cule Kids dashboard (/theculekids).
  *
  * Everything here runs in the visitor's browser. Each platform is queried when
- * the page loads (or on Refresh) and nothing is written anywhere. The password
- * decrypts assets/js/theculekids-vault.js, which holds any API keys; see
- * tools/theculekids-lock.js.
+ * the page loads (or on Refresh) and nothing is written anywhere. Access is
+ * Sign in with Google: the Worker (worker/culekids-worker.js) only serves
+ * allowed accounts and holds every token and API key.
  */
 (function () {
   'use strict';
@@ -49,8 +49,58 @@
     { key: 'ap-rating',    platform: 'apple',     label: 'Rating (recent reviews)' },
   ];
 
-  var SESSION_KEY = 'ck-secrets';
-  var secrets = null;
+  var WORKER_URL = 'https://culekids-api.theculekids.workers.dev';
+  var SESSION_KEY = 'ck-session';
+  var secrets = null; // { workerUrl, workerToken } once signed in
+
+  // Shared with theculekids-publish.js as window.CuleAuth.
+  var auth = window.CuleAuth = {
+    url: WORKER_URL,
+    read: function () {
+      try {
+        var s = JSON.parse(localStorage.getItem(SESSION_KEY));
+        if (s && s.session && s.expiresAt > Date.now()) return s;
+      } catch (e) {}
+      return null;
+    },
+    token: function () { var s = auth.read(); return s && s.session; },
+    email: function () { var s = auth.read(); return s && s.email; },
+    save: function (s) { try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) {} },
+    clear: function () { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} },
+    // The Worker said the session is gone (expired, signed out elsewhere, or removed from the allowlist).
+    expired: function () {
+      auth.clear();
+      window.dispatchEvent(new Event('ck-signed-out'));
+    },
+    // Opens a platform's one-time login (TikTok or YouTube) in a new tab. The tab
+    // is opened before the request so pop-up blockers allow it.
+    connect: function (provider) {
+      var tab = window.open('about:blank', '_blank');
+      return fetch(WORKER_URL + '/' + provider + '/login', { method: 'POST', headers: { Authorization: 'Bearer ' + auth.token() } })
+        .then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (body) {
+            if (res.status === 401) auth.expired();
+            if (!res.ok || !body.url) throw new Error((body.error && body.error.message) || 'HTTP ' + res.status);
+            if (tab) { tab.opener = null; tab.location.href = body.url; } else location.href = body.url;
+          });
+        })
+        .catch(function (err) {
+          if (tab) tab.close();
+          throw err;
+        });
+    },
+    // A button that runs connect() and shows any error next to itself.
+    connectButton: function (provider, text, className) {
+      var btn = el('button', { type: 'button', class: className || 'ck-btn', text: text });
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        auth.connect(provider).catch(function (err) {
+          btn.insertAdjacentElement('afterend', el('span', { class: 'ck-gate-error', text: ' ' + err.message }));
+        }).finally(function () { btn.disabled = false; });
+      });
+      return btn;
+    },
+  };
 
   /* ------------------------------------------------------------ helpers */
 
@@ -98,6 +148,7 @@
     return fetch(url, { signal: ctrl.signal, headers: headers || {} })
       .then(function (res) {
         return res.json().catch(function () { return null; }).then(function (body) {
+          if (res.status === 401 && url.indexOf(WORKER_URL) === 0) auth.expired();
           if (!res.ok) {
             var msg = body && body.error && (body.error.message || body.error);
             throw new Error('HTTP ' + res.status + (msg ? ': ' + msg : ''));
@@ -240,19 +291,11 @@
 
   /* ---------------------------------------------------------- platforms */
 
+  // Through the Worker, which holds the YouTube Data API key.
   function loadYouTube() {
-    var key = secrets && secrets.youtubeApiKey;
-    if (!key) {
-      return Promise.resolve({
-        status: 'off', statusText: 'Needs an API key',
-        message: 'YouTube only shares view, like and comment counts through the YouTube Data API, which needs a free API key. ' +
-          'Once a key is added, this card shows subscribers, views, engagement, top videos and recent comments.',
-      });
-    }
-    var api = 'https://www.googleapis.com/youtube/v3/';
     var q = function (path, params) {
-      params.key = key;
-      return fetchJson(api + path + '?' + new URLSearchParams(params));
+      return fetchJson(secrets.workerUrl + '/youtube/data/' + path + '?' + new URLSearchParams(params),
+        15000, { Authorization: 'Bearer ' + secrets.workerToken });
     };
     var channel;
     return q('channels', { part: 'snippet,statistics,contentDetails', forHandle: '@' + ACCOUNTS.youtube.handle })
@@ -442,11 +485,11 @@
       });
     }
     var base = secrets.workerUrl.replace(/\/$/, '') + '/spotify/files';
-    var auth = { Authorization: 'Bearer ' + secrets.workerToken };
+    var hdr = { Authorization: 'Bearer ' + secrets.workerToken };
 
-    return fetchJson(base, 20000, auth).then(function (res) {
+    return fetchJson(base, 20000, hdr).then(function (res) {
       var files = (res && res.files) || [];
-      var uploader = spotifyUploader(base, auth);
+      var uploader = spotifyUploader(base, hdr);
       var howTo = el('p', { class: 'ck-msg' }, [
         'Spotify has no API, so numbers here come from CSVs you export: in ',
         link('https://creators.spotify.com', 'Spotify for Creators'),
@@ -681,10 +724,11 @@
       .then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (body) {
           if (res.ok) return renderTikTok(body.user || {}, body.videos || []);
+          if (res.status === 401) auth.expired();
           var err = body.error || {};
           if (err.code === 'not_connected') {
             var connect = el('p', { class: 'ck-msg' }, [
-              link(base + '/tiktok/login?key=' + encodeURIComponent(secrets.workerToken), 'Connect TikTok'),
+              auth.connectButton('tiktok', 'Connect TikTok', 'ck-link'),
               ' (one-time login as @' + t.handle + '; it stays connected for about a year).',
             ]);
             return embedFallback('off', 'Not connected', err.message + '.', connect);
@@ -745,34 +789,15 @@
     };
   }
 
-  // Instagram API with Unified login (graph.facebook.com). The token comes from
-  // the vault. Counts need instagram_basic; reach/views/saves/shares need
-  // instagram_manage_insights and are skipped quietly if it's missing.
+  // Instagram API with Unified login (graph.facebook.com), through the Worker,
+  // which holds the token and isn't caught by ad blockers. Counts need
+  // instagram_basic; reach/views/saves/shares need instagram_manage_insights
+  // and are skipped quietly if it's missing.
   function loadInstagram() {
-    // Preferred: through the Cloudflare Worker (worker/culekids-worker.js), which
-    // holds the token and isn't caught by ad blockers. Fallback: token in the vault.
-    var worker = secrets && secrets.workerUrl && secrets.workerToken;
-    var token = secrets && secrets.instagramToken;
-    if (!worker && !token) {
-      return Promise.resolve({
-        status: 'off', statusText: 'Not connected',
-        message: 'Instagram needs an access token from a Meta app (Instagram API with Unified login).',
-      });
-    }
-    var q = worker
-      ? function (path, params) {
-          return fetchJson(secrets.workerUrl.replace(/\/$/, '') + '/instagram/' + path + '?' + new URLSearchParams(params || {}),
-            20000, { Authorization: 'Bearer ' + secrets.workerToken });
-        }
-      : function (path, params) {
-          params = params || {};
-          params.access_token = token;
-          return fetchJson('https://graph.facebook.com/v26.0/' + path + '?' + new URLSearchParams(params))
-            .catch(function (err) {
-              if (err && err.name === 'TypeError') throw new Error('Blocked by the browser (often an ad blocker on facebook.com)');
-              throw err;
-            });
-        };
+    var q = function (path, params) {
+      return fetchJson(secrets.workerUrl + '/instagram/' + path + '?' + new URLSearchParams(params || {}),
+        20000, { Authorization: 'Bearer ' + secrets.workerToken });
+    };
 
     var igId = ACCOUNTS.instagram.userId
       ? Promise.resolve(ACCOUNTS.instagram.userId)
@@ -954,71 +979,88 @@
   }
 
   /* -------------------------------------------------------------- gate */
+  // Sign in with Google. The Worker checks Google's ID token against its
+  // ALLOWED_EMAILS list and returns a session token (7 days), kept in this
+  // browser's localStorage. Every Worker call sends it; nothing secret lives
+  // in this page's code.
 
-  function b64(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
-
-  function unlock(password) {
-    var v = window.CULE_VAULT;
-    if (!v) return Promise.reject(new Error('Dashboard is not set up yet.'));
-    if (!window.crypto || !crypto.subtle) return Promise.reject(new Error('This browser cannot unlock the dashboard (needs HTTPS).'));
-    return crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey'])
-      .then(function (base) {
-        return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(v.salt), iterations: v.iterations, hash: 'SHA-256' },
-          base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  function showGate(message) {
+    document.getElementById('ck-dash').hidden = true;
+    document.getElementById('ck-gate').hidden = false;
+    var error = document.getElementById('ck-gate-error');
+    error.textContent = message || '';
+    error.hidden = !message;
+    var slot = document.getElementById('ck-google');
+    if (slot.childNodes.length) return;
+    fetchJson(WORKER_URL + '/auth/config', 15000)
+      .then(function (cfg) {
+        return loadScript('https://accounts.google.com/gsi/client').then(function () { return cfg; });
       })
-      .then(function (key) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(v.iv) }, key, b64(v.data)); })
-      .then(function (plain) {
-        var data = JSON.parse(new TextDecoder().decode(plain));
-        if (!data.ok) throw new Error('bad');
-        return data;
+      .then(function (cfg) {
+        google.accounts.id.initialize({
+          client_id: cfg.clientId,
+          callback: onGoogleCredential,
+          auto_select: true,
+          use_fedcm_for_prompt: true,
+        });
+        google.accounts.id.renderButton(slot, { theme: 'outline', size: 'large', text: 'signin_with', shape: 'pill' });
       })
       .catch(function (err) {
-        if (err && err.message && err.message !== 'bad' && err.name !== 'OperationError') throw err;
-        throw new Error('Wrong password.');
+        error.textContent = 'Sign-in is unavailable right now: ' + (err && err.message || err);
+        error.hidden = false;
       });
   }
 
-  function showDashboard() {
-    document.getElementById('ck-gate').hidden = true;
-    document.getElementById('ck-dash').hidden = false;
-    loadAll();
-  }
-
-  function init() {
-    // Reuse this tab's unlock only if the vault hasn't changed since (new keys need a fresh unlock).
-    try {
-      var saved = JSON.parse(sessionStorage.getItem(SESSION_KEY));
-      secrets = saved && window.CULE_VAULT && saved.vault === window.CULE_VAULT.data ? saved.secrets : null;
-    } catch (e) { secrets = null; }
-    if (secrets) return showDashboard();
-
-    var form = document.getElementById('ck-gate-form');
-    var input = document.getElementById('ck-password');
-    var error = document.getElementById('ck-gate-error');
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var button = form.querySelector('button');
-      button.disabled = true;
-      error.hidden = true;
-      unlock(input.value).then(function (data) {
-        secrets = data;
-        // Kept only for this browser tab, so a reload doesn't re-ask.
-        try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ vault: window.CULE_VAULT.data, secrets: data })); } catch (err) {}
-        input.value = '';
-        showDashboard();
-      }, function (err) {
-        error.textContent = err.message;
-        error.hidden = false;
-        input.select();
-      }).finally(function () { button.disabled = false; });
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var s = el('script', { src: src, async: true });
+      s.onload = resolve;
+      s.onerror = function () { reject(new Error('Could not load Google sign-in (blocked by the browser?)')); };
+      document.head.appendChild(s);
     });
   }
 
-  document.getElementById('ck-refresh').addEventListener('click', loadAll);
-  document.getElementById('ck-lock').addEventListener('click', function () {
-    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
-    location.reload();
-  });
+  function onGoogleCredential(response) {
+    var error = document.getElementById('ck-gate-error');
+    error.hidden = true;
+    fetch(WORKER_URL + '/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: response.credential }),
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        if (!res.ok || !body.session) throw new Error((body.error && body.error.message) || 'Sign-in failed (HTTP ' + res.status + ')');
+        auth.save(body);
+        showDashboard();
+      });
+    }).catch(function (err) {
+      if (window.google) google.accounts.id.disableAutoSelect();
+      error.textContent = err.message;
+      error.hidden = false;
+    });
+  }
 
-  init();
+  function showDashboard() {
+    secrets = { workerUrl: WORKER_URL, workerToken: auth.token() };
+    document.getElementById('ck-gate').hidden = true;
+    document.getElementById('ck-dash').hidden = false;
+    document.getElementById('ck-lock').title = 'Signed in as ' + (auth.email() || 'unknown');
+    loadAll();
+  }
+
+  function signOut() {
+    var token = auth.token();
+    auth.clear();
+    if (window.google) google.accounts.id.disableAutoSelect();
+    var done = function () { location.reload(); };
+    if (!token) return done();
+    fetch(WORKER_URL + '/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }).then(done, done);
+  }
+
+  document.getElementById('ck-refresh').addEventListener('click', loadAll);
+  document.getElementById('ck-lock').addEventListener('click', signOut);
+  window.addEventListener('ck-signed-out', function () { secrets = null; showGate('Your session ended. Sign in again.'); });
+
+  if (auth.token()) showDashboard();
+  else showGate();
 })();

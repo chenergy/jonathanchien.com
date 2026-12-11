@@ -146,26 +146,17 @@ start using images in posts.
 
 ## The Cule Kids dashboard (`/theculekids`)
 
-A password-gated page that pulls live podcast stats from each platform in the
-browser on every visit. Nothing is stored. It is hidden from the nav and the
-sitemap and marked `noindex`.
+A private page, behind Sign in with Google, that pulls live podcast stats from
+each platform on every visit. Nothing is stored. It is hidden from the nav and
+the sitemap and marked `noindex`.
 
 - `pages/theculekids.html`, `assets/js/theculekids.js`, `assets/css/theculekids.css`
 - Account links live at the top of `assets/js/theculekids.js` (`ACCOUNTS`).
 
-**Password and API keys.** The password decrypts `assets/js/theculekids-vault.js`,
-which holds the API keys (`youtubeApiKey`, `instagramToken`). To change the password or keys:
-
-```bash
-# add or replace keys (existing keys are kept):
-node tools/theculekids-lock.js "<password>" youtubeApiKey=AIza... instagramToken=EAA...
-# change only the password:
-OLD_PASSWORD="<old password>" node tools/theculekids-lock.js "<new password>"
-```
-
-This is light protection: the code is public and the check runs in the browser.
-Restrict the YouTube key in Google Cloud to HTTP referrers `jonathanchien.com/*`
-and to the YouTube Data API v3 only.
+**Access.** The page's code is public, but it holds no keys. Everything private
+(stats, API keys, platform logins) sits behind the Cloudflare Worker in
+`worker/`, which only answers a Google account listed in its `ALLOWED_EMAILS`
+variable. See `worker/README.md` → *Dashboard sign-in*.
 
 **What each platform gives without a developer account**
 
