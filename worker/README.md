@@ -13,16 +13,35 @@ since requests go to `workers.dev` instead of `facebook.com`.
    Name it `culekids-api` and click **Deploy**.
 3. Click **Edit code**, replace everything with `culekids-worker.js`, and **Deploy**.
 4. **Settings → Variables and secrets → Add**, type **Secret**:
-   - `WORKER_TOKEN`: the shared token (also stored in the dashboard vault)
    - `IG_TOKEN`: the Instagram access token
-5. Copy the Worker URL, e.g. `https://culekids-api.<subdomain>.workers.dev`.
+   - `YT_API_KEY`: the YouTube Data API key (for the YouTube stats card)
+5. Set up **Dashboard sign-in** below; the dashboard needs it for everything.
 
-Then lock the URL and token into the dashboard vault:
+The dashboard's code has the Worker URL built in (`WORKER_URL` at the top of
+`assets/js/theculekids.js`); change it there if the Worker moves.
 
-```bash
-OLD_PASSWORD="<password>" node tools/theculekids-lock.js "<password>" \
-  workerUrl=https://culekids-api.<subdomain>.workers.dev workerToken=<WORKER_TOKEN> instagramToken=
-```
+## Dashboard sign-in
+
+The dashboard uses Sign in with Google. Google gives the page a signed ID token,
+the Worker checks it (signature, audience, expiry, verified email) and lets in
+only the addresses in `ALLOWED_EMAILS`. It then gives the browser a session
+token that lasts 7 days; **Sign out** ends it. Only a hash of each session is kept
+in KV. Removing an address from `ALLOWED_EMAILS` ends its sessions at once.
+
+It reuses the Google OAuth client from *YouTube uploads* below (set that up first,
+at least steps 1 to 6).
+
+1. In Google Cloud, **Google Auth Platform → Clients**, open that Web client and
+   under **Authorized JavaScript origins** add `https://jonathanchien.com`
+   (and `https://www.jonathanchien.com`; add `http://localhost:4000` for local testing). Save.
+   Sign-in only asks for the email address, so no extra scopes or verification are needed.
+2. In the Worker, **Settings → Variables and secrets**: add `ALLOWED_EMAILS`
+   (Text), e.g. `theculekids@gmail.com`. Separate several with commas.
+3. Paste the latest `culekids-worker.js` and deploy.
+
+The YouTube key now stays on the Worker, which sends it with a
+`Referer: https://jonathanchien.com/` header, so a key restricted to
+`jonathanchien.com/*` still works. Restrict it to the YouTube Data API v3 too.
 
 ## TikTok
 
@@ -30,7 +49,7 @@ OLD_PASSWORD="<password>" node tools/theculekids-lock.js "<password>" \
 2. In the Worker: **Settings → Bindings → Add → KV namespace**, variable name `TOKENS`, pick `culekids-tokens`.
 3. **Settings → Variables and secrets**: add `TIKTOK_CLIENT_KEY` (type Text) and `TIKTOK_CLIENT_SECRET` (type Secret).
 4. In the TikTok developer app, set the Login Kit redirect URI to `https://<worker url>/tiktok/callback`.
-5. Unlock the dashboard and click **Connect TikTok** on the TikTok card. Log in as the show's account once;
+5. Sign in to the dashboard and click **Connect TikTok** on the TikTok card. Log in as the show's account once;
    the Worker keeps the login in KV and refreshes it daily (the refresh token lasts about a year).
 
 ### TikTok drafts

@@ -1,4 +1,4 @@
-/* The Cule Kids: "New post" form (/theculekids, behind the dashboard password).
+/* The Cule Kids: "New post" form (/theculekids, behind Google sign-in).
  *
  * Two kinds of post, each with its own fields, checks, artwork and platforms:
  *   - Full episode: Spotify (Apple Podcasts reads Spotify's RSS feed) and YouTube.
@@ -563,20 +563,20 @@
 
   var YT_UPLOAD = 'https://www.googleapis.com/upload/youtube/v3/';
 
+  // The signed-in session (see CuleAuth in theculekids.js).
   function worker() {
-    try {
-      var saved = JSON.parse(sessionStorage.getItem('ck-secrets'));
-      var sec = saved && saved.secrets;
-      if (sec && sec.workerUrl && sec.workerToken) return { url: sec.workerUrl.replace(/\/$/, ''), token: sec.workerToken };
-    } catch (e) {}
-    return null;
+    var a = window.CuleAuth, token = a && a.token();
+    return token ? { url: a.url, token: token } : null;
   }
+
+  function signedOut(status) { if (status === 401 && window.CuleAuth) window.CuleAuth.expired(); }
 
   function ytToken() {
     var w = worker();
     return fetch(w.url + '/youtube/token', { headers: { Authorization: 'Bearer ' + w.token } }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (body) {
         if (res.ok && body.access_token) return body.access_token;
+        signedOut(res.status);
         var err = new Error((body.error && body.error.message) || ('Worker error (HTTP ' + res.status + ')'));
         err.code = body.error && body.error.code;
         throw err;
@@ -752,7 +752,7 @@
     var job = S().yt;
     var kids = [];
     if (!w) {
-      kids.push(el('p', { class: 'ck-msg', text: 'The dashboard\u2019s Worker isn\u2019t set up in this vault, so uploads aren\u2019t available. Use the steps below.' }));
+      kids.push(el('p', { class: 'ck-msg', text: 'You\u2019re signed out, so uploads aren\u2019t available. Sign in again, or use the steps below.' }));
     } else if (job && (job.state === 'starting' || job.state === 'uploading')) {
       var pct = job.file.size ? Math.floor(job.sent / job.file.size * 100) : 0;
       kids.push(
@@ -779,7 +779,7 @@
       if (job && job.state === 'error') {
         kids.push(el('p', { class: 'ck-art-issues', text: job.error }));
         if (job.notConnected) {
-          kids.push(el('a', { class: 'ck-btn', href: w.url + '/youtube/login?key=' + encodeURIComponent(w.token), target: '_blank', rel: 'noopener', text: 'Connect YouTube' }),
+          kids.push(window.CuleAuth.connectButton('youtube', 'Connect YouTube'),
             el('p', { class: 'ck-msg', text: 'Sign in as the channel\u2019s Google account, then come back and press Upload again.' }));
         }
         if (job.resumable) {
@@ -813,6 +813,7 @@
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (res.ok) return data;
+        signedOut(res.status);
         var err = new Error((data.error && data.error.message) || ('Worker error (HTTP ' + res.status + ')'));
         err.code = data.error && data.error.code;
         err.status = res.status;
@@ -919,7 +920,7 @@
     var job = S().tt;
     var kids = [];
     if (!w) {
-      kids.push(el('p', { class: 'ck-msg', text: 'The dashboard\u2019s Worker isn\u2019t set up in this vault, so uploads aren\u2019t available. Use the steps below.' }));
+      kids.push(el('p', { class: 'ck-msg', text: 'You\u2019re signed out, so uploads aren\u2019t available. Sign in again, or use the steps below.' }));
     } else if (job && (job.state === 'starting' || job.state === 'uploading')) {
       var pct = job.file.size ? Math.floor(job.sent / job.file.size * 100) : 0;
       var stop = el('button', { type: 'button', class: 'ck-btn ck-btn-quiet', text: 'Pause' });
@@ -949,7 +950,7 @@
       if (job && job.state === 'error') {
         kids.push(el('p', { class: 'ck-art-issues', text: job.error }));
         if (job.notConnected) {
-          kids.push(el('a', { class: 'ck-btn', href: w.url + '/tiktok/login?key=' + encodeURIComponent(w.token), target: '_blank', rel: 'noopener', text: 'Reconnect TikTok' }),
+          kids.push(window.CuleAuth.connectButton('tiktok', 'Reconnect TikTok'),
             el('p', { class: 'ck-msg', text: 'Approve the new upload permission, then come back and press Send again.' }));
         }
         if (job.resumable) {

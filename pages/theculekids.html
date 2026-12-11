@@ -1,13 +1,9 @@
 <link rel="stylesheet" href="assets/css/theculekids.css">
 
-<section class="ck-gate" id="ck-gate">
+<section class="ck-gate" id="ck-gate" hidden>
   <h1 class="page-title">The Cule Kids</h1>
-  <p class="page-intro">Podcast dashboard. Enter the password to continue.</p>
-  <form id="ck-gate-form" class="ck-gate-form" autocomplete="off">
-    <label class="visually-hidden" for="ck-password">Password</label>
-    <input id="ck-password" type="password" placeholder="Password" required autofocus>
-    <button type="submit">Unlock</button>
-  </form>
+  <p class="page-intro">Podcast dashboard. Sign in with the show's Google account to continue.</p>
+  <div id="ck-google" class="ck-google"></div>
   <p class="ck-gate-error" id="ck-gate-error" role="alert" hidden></p>
 </section>
 
@@ -24,7 +20,7 @@
         <button type="button" class="ck-btn ck-btn-quiet" data-view="publish" aria-pressed="false">New post</button>
       </div>
       <button type="button" class="ck-btn" id="ck-refresh">Refresh</button>
-      <button type="button" class="ck-btn ck-btn-quiet" id="ck-lock">Lock</button>
+      <button type="button" class="ck-btn ck-btn-quiet" id="ck-lock" title="Signed in">Sign out</button>
     </div>
   </header>
 
@@ -134,6 +130,5 @@
 
 <noscript><p class="note">This dashboard needs JavaScript.</p></noscript>
 
-<script src="assets/js/theculekids-vault.js" defer></script>
 <script src="assets/js/theculekids.js" defer></script>
 <script src="assets/js/theculekids-publish.js" defer></script>
